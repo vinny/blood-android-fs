@@ -1,5 +1,8 @@
 # blood-android-fs
 
+[![CI](https://github.com/vinny/blood-android-fs/actions/workflows/ci.yml/badge.svg)](https://github.com/vinny/blood-android-fs/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Android runtime file permissions and Storage Access Framework (SAF) bindings for [Blood](https://github.com/anomalyco/blood).
 
 The package keeps its public API, types, error handling, and unit tests in pure Blood (zero `std.Unsafe`, `caps: []`) while isolating Android's required JNI and Activity calls inside a minimal C11 shim (`native/android_fs_bridge.c`).
