@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
 ### Added
+- Reproducible signed APK build scripts (`scripts/build-demo-apk.ps1` and `scripts/build-demo-apk.sh`) requiring no Gradle wrapper.
+- GitHub Actions workflow (`.github/workflows/ci.yml`) with `blood-tests`, `android-native-shim` (CMake/NDK `arm64-v8a`), and `android-demo` (Blood + C/JNI APK) jobs.
 - MIME type filtering for SAF document picker (`blood_fs_open_document_picker_mime`, `open_document_picker_mime`, `open_document_picker_for`, and `MimeFilter` presets) plus `document_size` (`fstat`) and `document_read_at` (`pread`) helpers on linear `DocumentFd`.
 - Storage Access Framework (`ACTION_OPEN_DOCUMENT`) support across the C/JNI bridge (`blood_fs_open_document_picker`, `blood_fs_poll_document`, `blood_fs_on_document_result`, `blood_fs_close_fd`), Blood API (`linear struct DocumentFd`, `linear enum DocumentPoll`, `open_document_picker`, `poll_document`, `close_document`, `close_document_quiet`), mock layer, and `BloodFsActivity.java`.
 - Host-side SAF tests (`tests/saf_document_test.blood`) covering ABI decoding, pending/ready/closed flow, single-owner `DocumentConsumed`, cancellation, duplicate pending rejection, and double-close rejection.
@@ -29,3 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Permission flow tests (`tests/permission_flow_test.blood`) covering granted, denied-then-granted, permanently denied, pending/concurrent request codes, uninitialized state, and invalid request codes.
 - Project `README.md` with setup steps, limitations, and AI-assistance disclosure.
 - MIT `LICENSE` and `.gitignore`.
+
+### Fixed
+- Registered `nativeOnPermissionResult` and `nativeOnDocumentResult` via `RegisterNatives` inside `blood_fs_init` because `NativeActivity` loads the shared library via `dlopen()`, which skips `JNI_OnLoad` on ART.

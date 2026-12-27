@@ -44,6 +44,8 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 - `tests/bench_ffi_test.blood` — host-side 10k-iteration mock and ABI decode benchmarks
 - `workspace.blood` — workspace manifest covering the library and demo package
 - `examples/android-permission-demo/` — minimal `NativeActivity` Android demo (`AndroidManifest.xml`, `build.gradle`, `BloodFsActivity.java`, `native/demo_activity.c`, `src/main.blood`)
+- `scripts/build-demo-apk.ps1` / `scripts/build-demo-apk.sh` — reproducible signed APK build scripts (no Gradle required)
+- `.github/workflows/ci.yml` — GitHub Actions CI (`blood-tests`, `android-native-shim`, `android-demo`)
 
 ## Requirements
 
@@ -120,7 +122,19 @@ To build only the standalone C/JNI shim without the Blood runtime:
   -o build/libblood_android_fs.so -landroid -llog
 ```
 
-You can also use `native/CMakeLists.txt` with the Android NDK CMake toolchain file.
+You can also build and sign the full demo APK (Blood runtime + C/JNI + Java) without Gradle:
+
+```powershell
+# Windows
+pwsh -File scripts/build-demo-apk.ps1
+```
+
+```sh
+# Linux / macOS
+./scripts/build-demo-apk.sh
+```
+
+Or build only the standalone C/JNI shim with `native/CMakeLists.txt` and the Android NDK CMake toolchain file.
 
 ## Benchmarks
 
@@ -160,7 +174,7 @@ Measured on a physical **moto g85 5G** (Android 16 / API 36, `arm64-v8a`) runnin
 ## Limitations
 
 ### Project
-- Verified on one physical device (Android 16 / API 36, `arm64-v8a`); the Android 10–12 (`READ_EXTERNAL_STORAGE`) fallback path has not been tested on physical hardware yet.
+- Tested on Android 16 / API 36 (`arm64-v8a`, moto g85 5G). Older Android versions (API 28–32 legacy storage fallbacks) are not actively targeted or tested on hardware.
 - `examples/android-permission-demo/package.blood` lists `libs: ["android", "log"]` in `ffi.common`, so running native host tests directly on `blood_fs_demo` on Windows fails to link `android.lib` / `log.lib`. Run `blood test tests/` for the host-side core suite and `blood check` for the full workspace.
 - The native slot tables hold up to `32` tracked permission requests and `32` tracked document requests at a time (`BLOOD_FS_MAX_PENDING`).
 
