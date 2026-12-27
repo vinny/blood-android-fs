@@ -6,17 +6,21 @@ The goal is to keep the public API, state types, error handling, and tests in pu
 
 ## Status
 
-**Phase 1 (pure Blood core + mock layer) is complete.**
+**Phase 2 (minimal C/JNI bridge + Blood `extern` bindings) is complete.**
 
 Currently included:
-- `package.blood` — package manifest with `caps: []`
+- `package.blood` — package manifest with `caps: []` and `ffi` config for `native/android_fs_bridge.c`
 - `src/types.blood` — `Permission`, `PermissionStatus`, `PollStatus`, `FsErrorKind`, `FsError`, and ABI integer conversion helpers
 - `src/service.blood` — `AndroidFs` effect service and `check`, `request`, `poll`, and `has_permission` helpers
 - `src/mock.blood` — stateful in-memory `AndroidFs.Mock` layer for running tests without Android
+- `src/ffi.blood` — `extern service NativeFsBridge` declarations (no `std.Unsafe`, no business logic)
+- `src/live.blood` — `AndroidFs.Live`, `init_native`, and `shutdown_native`
+- `native/android_fs_bridge.h` — stable `int32_t` C ABI contract
+- `native/android_fs_bridge.c` — minimal C11/JNI shim with cached `jmethodID`s and lock-free `stdatomic.h` request slots
+- `native/CMakeLists.txt` — CMake build definition for `libblood_android_fs.so`
 - `tests/permission_flow_test.blood` — tests covering granted, denied-then-granted, permanently denied, pending/concurrent requests, uninitialized bridge, and invalid request codes
 
 Planned next phases:
-- **Phase 2:** Minimal C/JNI bridge (`native/`) and `extern service` live layer (`src/ffi.blood`, `src/live.blood`)
 - **Phase 3:** Minimal Android `NativeActivity` demo app and device testing
 - **Phase 4:** Binary size, JNI latency, cold start, and memory benchmarks
 
@@ -24,6 +28,7 @@ Planned next phases:
 
 - Blood `v0.0.25` (see [anomalyco/blood](https://github.com/anomalyco/blood/releases))
 - On Windows, Clang 16+, `lld-link`, MSVC C++ Build Tools, and a Windows SDK (tested with LLVM `23.1.7`, VS 18 BuildTools, Windows SDK `10.0.26100.0`)
+- Android NDK for building `libblood_android_fs.so` (tested with NDK `30.0.16248370`, `aarch64-linux-android28-clang`)
 
 ## Running checks and tests
 
@@ -32,13 +37,22 @@ blood check
 blood test
 ```
 
-No Android SDK, NDK, emulator, or device is needed for Phase 1.
+No Android SDK, NDK, emulator, or device is needed to run `blood check` and `blood test`.
+
+## Building the Android C shim (arm64-v8a)
+
+```sh
+"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/<host-tag>/bin/aarch64-linux-android28-clang" \
+  -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared \
+  -I native native/android_fs_bridge.c \
+  -o build/libblood_android_fs.so -landroid -llog
+```
 
 ## Limitations
 
 ### Project limitations
-- Only Phase 1 (pure Blood types, service contract, mock layer, and PC unit tests) is implemented so far.
-- There is no real Android JNI bridge, `NativeActivity` stub, or `SAF_OPEN_DOCUMENT` file-descriptor flow yet.
+- Phases 1 and 2 are implemented, but there is no Android `NativeActivity` demo app or `BloodFsActivity.java` yet (Phase 3).
+- `native/android_fs_bridge.c` has been compiled for `arm64-v8a` with `-Wall -Wextra -Werror`, but has not yet been tested on a physical Android device.
 - `Permission.SafOpenDocument` is reserved in the enum (ID `10`) for upcoming SAF work.
 
 ### Blood limitations (v0.0.25)
