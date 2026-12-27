@@ -125,22 +125,22 @@ Measured on a physical **moto g85 5G** (Android 16 / API 36, `arm64-v8a`) runnin
 
 ### Latency and cold start
 
-| Metric | Value |
-| :--- | ---: |
-| `blood_fs_init` (global ref + `jmethodID` cache) | 13 µs |
-| First `check_permission` (cold, includes `SharedPreferences` read) | 1,484 µs |
-| 10,000 × `check_permission` (C ↔ JNI ↔ Java) | 18,134 µs total (1.813 µs avg) |
-| `request_permission` dispatch (`runOnUiThread` + system dialog) | 11,262 µs |
-| Cold start to `GrantPermissionsActivity` (`am start -W`) | 561 ms (`WaitTime`: 569 ms) |
+| Metric | Denied (first run) | Granted (warm permission) |
+| :--- | ---: | ---: |
+| `blood_fs_init` (global ref + `jmethodID` cache) | 13 µs | 15 µs |
+| First `check_permission` (cold) | 1,484 µs (includes `SharedPreferences` read) | 752 µs |
+| 10,000 × `check_permission` (C ↔ JNI ↔ Java) | 18,134 µs total (1.813 µs avg) | 9,931 µs total (0.993 µs avg) |
+| `request_permission` dispatch (`runOnUiThread` + system dialog) | 11,262 µs | — (already granted) |
+| Cold start (`am start -W`) | 561 ms (`WaitTime`: 569 ms, to `GrantPermissionsActivity`) | 208 ms (`WaitTime`: 211 ms, to `BloodFsActivity`) |
 
 ### Memory (`/proc/self/status`)
 
-| Point | `VmRSS` | `VmHWM` |
+| Point | Denied (first run) `VmRSS` / `VmHWM` | Granted `VmRSS` / `VmHWM` |
 | :--- | ---: | ---: |
-| Before `blood_fs_init` | 90,672 kB | 90,692 kB |
-| After `blood_fs_init` | 90,672 kB | 90,692 kB |
-| After 10k benchmark + permission request | 93,116 kB | 93,116 kB |
-| On `onResume` (`poll_result` = `Pending`) | 93,116 kB | 93,116 kB |
+| Before `blood_fs_init` | 90,672 kB / 90,692 kB | 88,984 kB / 89,004 kB |
+| After `blood_fs_init` | 90,672 kB / 90,692 kB | 88,984 kB / 89,004 kB |
+| After 10k benchmark (+ request on first run) | 93,116 kB / 93,116 kB | 89,504 kB / 89,504 kB |
+| On `onResume` (`poll_result` = `Pending`) | 93,116 kB / 93,116 kB | — |
 
 *(Note: Android's Zygote/ART baseline dominates the process RSS. The shim itself adds 0 kB on init.)*
 
