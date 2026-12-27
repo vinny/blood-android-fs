@@ -1,0 +1,93 @@
+namespace blood_android_fs
+
+priv fn poll_doc_kind(move poll: DocumentPoll) -> i32 {
+    match move poll {
+        .Pending => -10
+        .Cancelled => -11
+        .Ready(fd) => DocumentFd.into_raw(move fd)
+    }
+}
+
+test "document poll abi decoding" {
+    assert poll_doc_kind(document_poll_from_abi(-10)?) == -10
+    assert poll_doc_kind(document_poll_from_abi(-11)?) == -11
+    assert poll_doc_kind(document_poll_from_abi(42)?) == 42
+
+    let consumed_err = try {
+        let p = document_poll_from_abi(-12)?
+        let _ = poll_doc_kind(move p)
+        FsErrorKind.UnknownCode
+    } catch {
+        FsError { kind, code: _ } => kind
+    }
+    assert consumed_err == .DocumentConsumed
+}
+
+test "saf document picker pending then ready and closed once" {
+    let config = MockConfig.with_documents(
+        [],
+        MockDocumentRule.scripted([.Fd(7)], 1),
+    )
+    provide { AndroidFs.Mock(move config) } {
+        open_document_picker(500)?
+
+        let dup_err = try {
+            open_document_picker(500)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert dup_err == .AlreadyPending
+
+        let first = poll_document(500)?
+        assert poll_doc_kind(move first) == -10
+
+        let second = poll_document(500)?
+        match move second {
+            .Ready(fd) => {
+                assert fd.raw() == 7
+                close_document(move fd)?
+            }
+            .Pending => fail FsError.new(.PlatformError, -10)
+            .Cancelled => fail FsError.new(.PlatformError, -11)
+        }
+
+        let again_err = try {
+            let p = poll_document(500)?
+            let _ = poll_doc_kind(move p)
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert again_err == .DocumentConsumed
+    }
+}
+
+test "saf document picker cancelled" {
+    let config = MockConfig.with_documents(
+        [],
+        MockDocumentRule.scripted([.Cancelled], 0),
+    )
+    provide { AndroidFs.Mock(move config) } {
+        open_document_picker(501)?
+        let result = poll_document(501)?
+        assert poll_doc_kind(move result) == -11
+    }
+}
+
+test "double close on same mock fd fails" {
+    let config = MockConfig.new([])
+    provide { AndroidFs.Mock(move config) } {
+        let fd1 = DocumentFd.from_raw(12)?
+        close_document(move fd1)?
+
+        let fd2 = DocumentFd.from_raw(12)?
+        let err_kind = try {
+            close_document(move fd2)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert err_kind == .PlatformError
+    }
+}
