@@ -1,6 +1,7 @@
 # blood-android-fs
 
-[![CI](https://github.com/vinny/blood-android-fs/actions/workflows/ci.yml/badge.svg)](https://github.com/vinny/blood-android-fs/actions/workflows/ci.yml)
+[![Blood Check & Test](https://github.com/vinny/blood-android-fs/actions/workflows/blood-tests.yml/badge.svg)](https://github.com/vinny/blood-android-fs/actions/workflows/blood-tests.yml)
+[![Android C/JNI Shim](https://github.com/vinny/blood-android-fs/actions/workflows/android-native-shim.yml/badge.svg)](https://github.com/vinny/blood-android-fs/actions/workflows/android-native-shim.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Android runtime file permissions and Storage Access Framework (SAF) bindings for [Blood](https://github.com/anomalyco/blood).
@@ -48,7 +49,7 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 - `workspace.blood` — workspace manifest covering the library and demo package
 - `examples/android-permission-demo/` — minimal `NativeActivity` Android demo (`AndroidManifest.xml`, `build.gradle`, `BloodFsActivity.java`, `native/demo_activity.c`, `src/main.blood`)
 - `scripts/build-demo-apk.ps1` / `scripts/build-demo-apk.sh` — reproducible signed APK build scripts (no Gradle required)
-- `.github/workflows/ci.yml` — GitHub Actions CI (`blood-tests`, `android-native-shim`, `android-demo`)
+- `.github/workflows/` — GitHub Actions workflows (`blood-tests.yml`, `android-native-shim.yml`, `android-demo.yml`)
 
 ## Requirements
 

@@ -1,0 +1,64 @@
+name: Android C/JNI Shim
+
+on:
+  push:
+    branches:
+      - master
+      - main
+      - dev
+  pull_request:
+    branches:
+      - master
+      - main
+      - dev
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_ABI: arm64-v8a
+  ANDROID_PLATFORM: android-28
+
+jobs:
+  android-native-shim:
+    name: Build Android C/JNI Shim (arm64-v8a)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate Android NDK
+        id: ndk
+        run: |
+          NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_HOME}/ndk-bundle}}"
+          if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
+            echo "Android NDK not found on runner."
+            exit 1
+          fi
+          echo "path=$NDK_PATH" >> "$GITHUB_OUTPUT"
+          echo "Using NDK at: $NDK_PATH"
+
+      - name: Configure CMake for arm64-v8a
+        run: |
+          cmake -S native -B build-android \
+            -DCMAKE_TOOLCHAIN_FILE="${{ steps.ndk.outputs.path }}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="${{ env.ANDROID_ABI }}" \
+            -DANDROID_PLATFORM="${{ env.ANDROID_PLATFORM }}" \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build native library
+        run: cmake --build build-android --config Release
+
+      - name: Show generated .so size
+        run: |
+          ls -lh build-android/*.so
+          size build-android/*.so || true
+
+      - name: Upload native .so artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-android-fs-shim-arm64-v8a
+          path: build-android/*.so
+          if-no-files-found: error

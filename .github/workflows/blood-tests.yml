@@ -1,0 +1,57 @@
+name: Blood Check & Test
+
+on:
+  push:
+    branches:
+      - master
+      - main
+      - dev
+  pull_request:
+    branches:
+      - master
+      - main
+      - dev
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION_CACHE_KEY: blood-0.0.25
+
+jobs:
+  blood-tests:
+    name: Blood Check & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Blood toolchain and package cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blood
+            ~/.cache/blood
+          key: ${{ runner.os }}-${{ env.BLOOD_VERSION_CACHE_KEY }}-${{ hashFiles('package.blood', 'package.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ env.BLOOD_VERSION_CACHE_KEY }}-
+
+      - name: Install Blood compiler
+        run: |
+          if [ ! -x "$HOME/.blood/bin/blood" ]; then
+            curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+            sh install.sh
+            rm -f install.sh
+          fi
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Show Blood version
+        run: blood --version
+
+      - name: Run Blood check
+        run: blood check
+
+      - name: Run Blood tests
+        run: blood test tests/
