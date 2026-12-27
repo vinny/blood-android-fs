@@ -100,12 +100,17 @@ public class BloodFsActivity extends NativeActivity {
     }
 
     public int openDocumentPickerFromNative(final int requestCode) {
+        return openDocumentPickerMimeFromNative(requestCode, "*/*");
+    }
+
+    public int openDocumentPickerMimeFromNative(final int requestCode, final String mimeType) {
+        final String effectiveMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType : "*/*";
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("*/*");
+                intent.setType(effectiveMime);
                 startActivityForResult(intent, requestCode);
             }
         });

@@ -1,6 +1,7 @@
 #ifndef BLOOD_ANDROID_FS_BRIDGE_H
 #define BLOOD_ANDROID_FS_BRIDGE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -36,7 +37,8 @@ extern "C" {
 
 /*
  * Initializes the bridge with an ANativeActivity* pointer on Android.
- * Caches JavaVM*, the global Activity reference, and JNI method IDs once.
+ * Caches JavaVM*, the global Activity reference, JNI method IDs, and registers
+ * native callbacks once.
  * Returns 0 on success, or a negative BLOOD_FS_ERR_* code on failure.
  */
 int32_t blood_fs_init(void *native_activity_ptr);
@@ -73,10 +75,18 @@ int32_t blood_fs_poll_result(int32_t request_code);
 void blood_fs_on_permission_result(int32_t request_code, int32_t status_code);
 
 /*
- * Opens Android's Storage Access Framework document picker (ACTION_OPEN_DOCUMENT).
+ * Opens Android's Storage Access Framework document picker (ACTION_OPEN_DOCUMENT)
+ * for any openable MIME type (wildcard any/any).
  * Returns 0 if dispatched, or a negative BLOOD_FS_ERR_* code on failure.
  */
 int32_t blood_fs_open_document_picker(int32_t request_code);
+
+/*
+ * Opens Android's Storage Access Framework document picker filtered by MIME type
+ * (e.g. "application/pdf", "image/png", "application/epub+zip").
+ * NULL or empty mime_type defaults to any openable document.
+ */
+int32_t blood_fs_open_document_picker_mime(int32_t request_code, const char *mime_type);
 
 /*
  * Polls a previously issued SAF document picker request.
@@ -92,6 +102,18 @@ int32_t blood_fs_poll_document(int32_t request_code);
  * Thread-safe; called from the Activity's onActivityResult callback.
  */
 void blood_fs_on_document_result(int32_t request_code, int32_t fd);
+
+/*
+ * Returns the file size in bytes for an open document descriptor via fstat(),
+ * or a negative BLOOD_FS_ERR_* code on failure.
+ */
+int64_t blood_fs_document_size(int32_t fd);
+
+/*
+ * Reads up to len bytes from fd at the given byte offset using pread().
+ * Returns bytes read (>= 0, 0 on EOF), or a negative BLOOD_FS_ERR_* code.
+ */
+int64_t blood_fs_document_read_at(int32_t fd, uint64_t offset, uint8_t *buf, size_t len);
 
 /*
  * Closes an OS file descriptor previously returned by blood_fs_poll_document.

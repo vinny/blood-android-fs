@@ -6,6 +6,7 @@
 #ifdef __ANDROID__
 #include <android/native_activity.h>
 #include <jni.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -24,6 +25,7 @@ static jobject g_activity_ref = NULL;
 static jmethodID g_check_method = NULL;
 static jmethodID g_request_method = NULL;
 static jmethodID g_open_doc_method = NULL;
+static jmethodID g_open_doc_mime_method = NULL;
 
 static JNIEnv *attach_env(int *did_attach) {
     JNIEnv *env = NULL;
@@ -196,6 +198,9 @@ int32_t blood_fs_init(void *native_activity_ptr) {
     check_mid = (*env)->GetMethodID(env, cls, "checkPermissionFromNative", "(I)I");
     req_mid = (*env)->GetMethodID(env, cls, "requestPermissionFromNative", "(II)I");
     open_doc_mid = (*env)->GetMethodID(env, cls, "openDocumentPickerFromNative", "(I)I");
+    jmethodID open_doc_mime_mid = (*env)->GetMethodID(
+        env, cls, "openDocumentPickerMimeFromNative", "(ILjava/lang/String;)I"
+    );
 
     /*
      * NativeActivity loads the library with dlopen(), which skips JNI_OnLoad on ART.
@@ -230,6 +235,7 @@ int32_t blood_fs_init(void *native_activity_ptr) {
     g_check_method = check_mid;
     g_request_method = req_mid;
     g_open_doc_method = open_doc_mid;
+    g_open_doc_mime_method = open_doc_mime_mid;
     detach_env_if_needed(did_attach);
     atomic_store_explicit(&g_initialized, 1, memory_order_release);
     return 0;
@@ -256,6 +262,7 @@ void blood_fs_shutdown(void) {
     g_check_method = NULL;
     g_request_method = NULL;
     g_open_doc_method = NULL;
+    g_open_doc_mime_method = NULL;
     g_jvm = NULL;
 #endif
     atomic_store_explicit(&g_initialized, 0, memory_order_release);
@@ -499,6 +506,111 @@ void blood_fs_on_document_result(int32_t request_code, int32_t fd) {
     if (fd >= 0) {
         close(fd);
     }
+#endif
+}
+
+int32_t blood_fs_open_document_picker_mime(int32_t request_code, const char *mime_type) {
+    int32_t slot_index;
+    const char *effective_mime = (mime_type != NULL && mime_type[0] != '\0') ? mime_type : "*/*";
+
+    if (!atomic_load_explicit(&g_initialized, memory_order_acquire)) {
+        return BLOOD_FS_ERR_NOT_INITIALIZED;
+    }
+    if (request_code <= 0) {
+        return BLOOD_FS_ERR_INVALID_REQUEST_CODE;
+    }
+
+    slot_index = reserve_slot_in(g_doc_slots, request_code, BLOOD_FS_DOC_PENDING);
+    if (slot_index < 0) {
+        return slot_index;
+    }
+
+#ifdef __ANDROID__
+    {
+        int did_attach = 0;
+        JNIEnv *env = attach_env(&did_attach);
+        jstring j_mime;
+        jint result;
+
+        if (env == NULL || g_activity_ref == NULL || g_open_doc_mime_method == NULL) {
+            detach_env_if_needed(did_attach);
+            release_slot_in(g_doc_slots, slot_index, BLOOD_FS_ERR_NOT_INITIALIZED);
+            return BLOOD_FS_ERR_PLATFORM;
+        }
+
+        j_mime = (*env)->NewStringUTF(env, effective_mime);
+        if (j_mime == NULL) {
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env);
+            }
+            detach_env_if_needed(did_attach);
+            release_slot_in(g_doc_slots, slot_index, BLOOD_FS_ERR_NOT_INITIALIZED);
+            return BLOOD_FS_ERR_PLATFORM;
+        }
+
+        result = (*env)->CallIntMethod(
+            env, g_activity_ref, g_open_doc_mime_method, (jint)request_code, j_mime
+        );
+        (*env)->DeleteLocalRef(env, j_mime);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            detach_env_if_needed(did_attach);
+            release_slot_in(g_doc_slots, slot_index, BLOOD_FS_ERR_NOT_INITIALIZED);
+            return BLOOD_FS_ERR_PLATFORM;
+        }
+
+        detach_env_if_needed(did_attach);
+        if (result != 0) {
+            release_slot_in(g_doc_slots, slot_index, BLOOD_FS_ERR_NOT_INITIALIZED);
+            return BLOOD_FS_ERR_PLATFORM;
+        }
+        return 0;
+    }
+#else
+    (void)effective_mime;
+    release_slot_in(g_doc_slots, slot_index, BLOOD_FS_ERR_NOT_INITIALIZED);
+    return BLOOD_FS_ERR_NOT_INITIALIZED;
+#endif
+}
+
+int64_t blood_fs_document_size(int32_t fd) {
+    if (fd < 0) {
+        return BLOOD_FS_ERR_PLATFORM;
+    }
+#ifdef __ANDROID__
+    {
+        struct stat st;
+        if (fstat(fd, &st) != 0 || st.st_size < 0) {
+            return BLOOD_FS_ERR_PLATFORM;
+        }
+        return (int64_t)st.st_size;
+    }
+#else
+    return BLOOD_FS_ERR_NOT_INITIALIZED;
+#endif
+}
+
+int64_t blood_fs_document_read_at(int32_t fd, uint64_t offset, uint8_t *buf, size_t len) {
+    if (fd < 0) {
+        return BLOOD_FS_ERR_PLATFORM;
+    }
+    if (len == 0) {
+        return 0;
+    }
+    if (buf == NULL) {
+        return BLOOD_FS_ERR_PLATFORM;
+    }
+#ifdef __ANDROID__
+    {
+        ssize_t n = pread(fd, buf, len, (off_t)offset);
+        if (n < 0) {
+            return BLOOD_FS_ERR_PLATFORM;
+        }
+        return (int64_t)n;
+    }
+#else
+    (void)offset;
+    return BLOOD_FS_ERR_NOT_INITIALIZED;
 #endif
 }
 
