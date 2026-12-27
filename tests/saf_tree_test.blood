@@ -1,0 +1,121 @@
+namespace blood_android_fs
+
+test "parse tree entries TSV" {
+    let tsv = "1\t0\tvnd.android.document/directory\tcontent://tree/sub\tBerserk\n0\t1024\tapplication/pdf\tcontent://tree/vol1\tVol. 01.pdf\n"
+    let entries = parse_tree_entries(tsv)
+    assert entries.len() == 2
+
+    assert entries[0].is_dir
+    assert entries[0].size == 0
+    assert entries[0].name == "Berserk"
+    assert entries[0].uri == "content://tree/sub"
+
+    assert !entries[1].is_dir
+    assert entries[1].size == 1024
+    assert entries[1].mime_type == "application/pdf"
+    assert entries[1].name == "Vol. 01.pdf"
+}
+
+test "saf folder picker hierarchy navigation and file read" {
+    let tree_uri = "content://com.android.externalstorage.documents/tree/primary%3AMangas"
+    let sub_uri = "content://com.android.externalstorage.documents/tree/primary%3AMangas/document/primary%3AMangas%2FBerserk"
+    let file_uri = "content://com.android.externalstorage.documents/tree/primary%3AMangas/document/primary%3AMangas%2FBerserk%2FVol01.pdf"
+    let pdf_bytes: Vec<u8> = b"%PDF-1.7 test"
+
+    let config = MockConfig.with_trees(
+        MockTreeRule.scripted([.Uri(tree_uri.clone())], 1),
+        [
+            MockTreeFolder {
+                tree_uri: tree_uri.clone(),
+                folder_uri: "",
+                entries: [
+                    TreeEntry {
+                        is_dir: true,
+                        size: 0,
+                        mime_type: "vnd.android.document/directory",
+                        uri: sub_uri.clone(),
+                        name: "Berserk",
+                    },
+                ],
+            },
+            MockTreeFolder {
+                tree_uri: tree_uri.clone(),
+                folder_uri: sub_uri.clone(),
+                entries: [
+                    TreeEntry {
+                        is_dir: false,
+                        size: 13,
+                        mime_type: "application/pdf",
+                        uri: file_uri.clone(),
+                        name: "Vol01.pdf",
+                    },
+                ],
+            },
+        ],
+        [MockTreeFile { doc_uri: file_uri, fd: 31 }],
+        [MockDocumentContent { fd: 31, data: pdf_bytes }],
+    )
+
+    provide { AndroidFs.Mock(move config) } {
+        open_folder_picker(700)?
+
+        let dup_err = try {
+            open_folder_picker(700)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert dup_err == .AlreadyPending
+
+        assert poll_tree(700)? is .Pending
+
+        let granted = match poll_tree(700)? {
+            .Ready(uri) => uri
+            _ => fail FsError.new(.PlatformError, -5)
+        }
+        assert granted == tree_uri
+
+        let consumed_err = try {
+            let _ = poll_tree(700)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert consumed_err == .DocumentConsumed
+
+        let root_items = list_tree(granted, "")?
+        assert root_items.len() == 1
+        assert root_items[0].is_dir
+        assert root_items[0].name == "Berserk"
+
+        let sub_items = list_tree(granted, root_items[0].uri)?
+        assert sub_items.len() == 1
+        assert !sub_items[0].is_dir
+        assert sub_items[0].name == "Vol01.pdf"
+
+        let fd = open_tree_document(sub_items[0].uri)?
+        defer close_document_quiet(move fd)
+        assert document_size(fd)? == 13
+
+        let buf: [u8; 4] = [0, 0, 0, 0]
+        let n = document_read_at(fd, 0, mut buf)?
+        assert n == 4
+        assert buf[0] == '%'
+        assert buf[1] == 'P'
+        assert buf[2] == 'D'
+        assert buf[3] == 'F'
+    }
+}
+
+test "saf folder picker cancelled" {
+    let config = MockConfig.with_trees(
+        MockTreeRule.scripted([.Cancelled], 0),
+        [],
+        [],
+        [],
+    )
+    provide { AndroidFs.Mock(move config) } {
+        open_folder_picker(701)?
+        assert poll_tree(701)? is .Cancelled
+    }
+}
