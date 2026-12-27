@@ -1,0 +1,149 @@
+#include "android_fs_bridge.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <time.h>
+
+#ifdef __ANDROID__
+#include <android/input.h>
+#include <android/log.h>
+#include <android/looper.h>
+#include <android/native_activity.h>
+
+#define LOG_TAG "BloodFsDemo"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+static const int32_t DEMO_REQUEST_CODE = 1001;
+static AInputQueue *g_input_queue = NULL;
+
+static int64_t monotonic_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000LL + (int64_t)ts.tv_nsec / 1000LL;
+}
+
+static const char *status_name(int32_t code) {
+    switch (code) {
+        case BLOOD_FS_STATUS_GRANTED:            return "Granted";
+        case BLOOD_FS_STATUS_DENIED:             return "Denied";
+        case BLOOD_FS_STATUS_PERMANENTLY_DENIED: return "PermanentlyDenied";
+        case BLOOD_FS_STATUS_PENDING:            return "Pending";
+        case BLOOD_FS_ERR_NOT_INITIALIZED:       return "NotInitialized";
+        case BLOOD_FS_ERR_INVALID_PERMISSION:    return "InvalidPermission";
+        case BLOOD_FS_ERR_INVALID_REQUEST_CODE:  return "InvalidRequestCode";
+        case BLOOD_FS_ERR_ALREADY_PENDING:       return "AlreadyPending";
+        case BLOOD_FS_ERR_PLATFORM:              return "PlatformError";
+        default:                                 return "Unknown";
+    }
+}
+
+static void trigger_permission_check_and_request(void) {
+    int64_t t0 = monotonic_us();
+    int32_t status = blood_fs_check_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES);
+    int64_t t1 = monotonic_us();
+    LOGI("check_permission -> %s (%d) in %lld us", status_name(status), status, (long long)(t1 - t0));
+
+    if (status == BLOOD_FS_STATUS_DENIED) {
+        int64_t r0 = monotonic_us();
+        int32_t rc = blood_fs_request_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES, DEMO_REQUEST_CODE);
+        int64_t r1 = monotonic_us();
+        LOGI("request_permission -> rc=%d in %lld us", rc, (long long)(r1 - r0));
+    }
+}
+
+static int on_input_event(int fd, int events, void *data) {
+    AInputEvent *event = NULL;
+    (void)fd;
+    (void)events;
+    (void)data;
+
+    while (g_input_queue != NULL && AInputQueue_getEvent(g_input_queue, &event) >= 0) {
+        if (AInputQueue_preDispatchEvent(g_input_queue, event)) {
+            continue;
+        }
+        int32_t type = AInputEvent_getType(event);
+        int32_t handled = 0;
+
+        if (type == AINPUT_EVENT_TYPE_MOTION) {
+            int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+            if (action == AMOTION_EVENT_ACTION_DOWN) {
+                LOGI("touch down: checking/requesting permission");
+                trigger_permission_check_and_request();
+                handled = 1;
+            }
+        }
+
+        AInputQueue_finishEvent(g_input_queue, event, handled);
+    }
+    return 1;
+}
+
+static void on_input_queue_created(ANativeActivity *activity, AInputQueue *queue) {
+    g_input_queue = queue;
+    ALooper *looper = ALooper_forThread();
+    if (looper != NULL) {
+        AInputQueue_attachLooper(queue, looper, ALOOPER_POLL_CALLBACK, on_input_event, activity);
+    }
+}
+
+static void on_input_queue_destroyed(ANativeActivity *activity, AInputQueue *queue) {
+    (void)activity;
+    AInputQueue_detachLooper(queue);
+    if (g_input_queue == queue) {
+        g_input_queue = NULL;
+    }
+}
+
+static void on_resume(ANativeActivity *activity) {
+    (void)activity;
+    int32_t polled = blood_fs_poll_result(DEMO_REQUEST_CODE);
+    if (polled != BLOOD_FS_ERR_INVALID_REQUEST_CODE) {
+        LOGI("on_resume poll_result(%d) -> %s (%d)", DEMO_REQUEST_CODE, status_name(polled), polled);
+    }
+}
+
+static void on_destroy(ANativeActivity *activity) {
+    (void)activity;
+    blood_fs_shutdown();
+    LOGI("bridge shut down");
+}
+
+void ANativeActivity_onCreate(
+    ANativeActivity *activity,
+    void *saved_state,
+    size_t saved_state_size
+) {
+    int64_t t0;
+    int64_t t1;
+    int32_t init_rc;
+
+    (void)saved_state;
+    (void)saved_state_size;
+
+    activity->callbacks->onInputQueueCreated = on_input_queue_created;
+    activity->callbacks->onInputQueueDestroyed = on_input_queue_destroyed;
+    activity->callbacks->onResume = on_resume;
+    activity->callbacks->onDestroy = on_destroy;
+
+    t0 = monotonic_us();
+    init_rc = blood_fs_init(activity);
+    t1 = monotonic_us();
+
+    if (init_rc != 0) {
+        LOGE("blood_fs_init failed: %s (%d)", status_name(init_rc), init_rc);
+        return;
+    }
+
+    LOGI("blood_fs_init ok in %lld us", (long long)(t1 - t0));
+    trigger_permission_check_and_request();
+}
+
+void blood_fs_demo_log(int32_t code) {
+    LOGI("status code: %s (%d)", status_name(code), code);
+}
+#else
+void blood_fs_demo_log(int32_t code) {
+    fprintf(stderr, "[BloodFsDemo] status code: %d\n", code);
+}
+#endif

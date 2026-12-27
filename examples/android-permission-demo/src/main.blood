@@ -1,0 +1,66 @@
+namespace blood_fs_demo
+
+/// Returns a short label for a C ABI permission status code.
+@export("blood_fs_demo_status_label")
+pub fn status_code_id(code: i32) -> i32 {
+    match code {
+        0 => 0
+        1 => 1
+        2 => 2
+        3 => 3
+        _ => -1
+    }
+}
+
+/// Checks whether a permission request can be triggered for a given ABI status code.
+@export("blood_fs_demo_should_request")
+pub fn should_request(status_code: i32) -> i32 {
+    let status = try {
+        blood_android_fs.status_from_abi(status_code)?
+    } catch {
+        blood_android_fs.FsError { kind: _, code: _ } => return 0
+    }
+    if status.is_granted() { 0 } else { 1 }
+}
+
+/// Runs the demo permission flow against AndroidFs using the given request code.
+pub fn run_demo_flow(request_code: i32) -> blood_android_fs.PollStatus needs { blood_android_fs.AndroidFs } fails { blood_android_fs.FsError } {
+    let initial = blood_android_fs.check(.ReadMediaImages)?
+    if initial.is_granted() {
+        return .Granted
+    }
+    blood_android_fs.request(.ReadMediaImages, request_code)?
+    blood_android_fs.poll(request_code)?
+}
+
+/// Host entry point exercising the demo flow with AndroidFs.Mock.
+pub fn main() -> u8 {
+    let config = blood_android_fs.MockConfig.new([
+        blood_android_fs.MockRule.scripted(.ReadMediaImages, .Denied, [.Granted], 0),
+    ])
+    let outcome = try {
+        provide { blood_android_fs.AndroidFs.Mock(move config) } {
+            run_demo_flow(100)?
+        }
+    } catch {
+        blood_android_fs.FsError { kind: _, code: _ } => return 1
+    }
+    if outcome == .Granted { 0 } else { 1 }
+}
+
+test "demo flow requests and resolves permission" {
+    let config = blood_android_fs.MockConfig.new([
+        blood_android_fs.MockRule.scripted(.ReadMediaImages, .Denied, [.Granted], 0),
+    ])
+    provide { blood_android_fs.AndroidFs.Mock(move config) } {
+        assert run_demo_flow(100)? == .Granted
+        assert blood_android_fs.has_permission(.ReadMediaImages)?
+    }
+}
+
+test "demo should_request matches status codes" {
+    assert should_request(0) == 0
+    assert should_request(1) == 1
+    assert should_request(2) == 1
+    assert should_request(-1) == 0
+}
