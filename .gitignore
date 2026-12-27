@@ -1,0 +1,13 @@
+.blood/
+target/
+build/
+*.exe
+*.pdb
+*.so
+*.a
+*.dll
+*.obj
+*.o
+*.log
+.DS_Store
+Thumbs.db
