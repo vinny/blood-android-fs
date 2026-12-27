@@ -25,6 +25,7 @@ extern int32_t blood_last_trap_code(void);
 
 static const int32_t DEMO_REQUEST_CODE = 1001;
 static const int32_t DEMO_DOC_REQUEST_CODE = 2001;
+static const int32_t DEMO_TREE_REQUEST_CODE = 3001;
 static const int32_t BENCH_ITERATIONS = 10000;
 static AInputQueue *g_input_queue = NULL;
 
@@ -214,6 +215,35 @@ static void on_resume(ANativeActivity *activity) {
         LOGI("on_resume poll_document(%d) -> %s (%d)",
              DEMO_DOC_REQUEST_CODE, status_name(doc), doc);
     }
+
+    uint8_t tree_uri[BLOOD_FS_MAX_URI_LEN];
+    int32_t uri_len = blood_fs_poll_tree(DEMO_TREE_REQUEST_CODE, tree_uri, sizeof(tree_uri) - 1);
+    if (uri_len >= 0) {
+        tree_uri[uri_len] = '\0';
+        LOGI("TREE granted uri_len=%d uri=%s", uri_len, (char *)tree_uri);
+
+        uint8_t list_buf[16384];
+        int64_t l0 = monotonic_us();
+        int32_t list_len = blood_fs_list_tree((char *)tree_uri, "", list_buf, sizeof(list_buf) - 1);
+        int64_t l1 = monotonic_us();
+        if (list_len >= 0) {
+            list_buf[list_len] = '\0';
+            int32_t preview = list_len > 512 ? 512 : list_len;
+            list_buf[preview] = '\0';
+            LOGI("TREE list_tree bytes=%d in %lld us:\n%s",
+                 list_len, (long long)(l1 - l0), (char *)list_buf);
+        } else {
+            LOGE("TREE list_tree failed: %s (%d)", status_name(list_len), list_len);
+        }
+
+        int32_t second_tree = blood_fs_poll_tree(DEMO_TREE_REQUEST_CODE, tree_uri, sizeof(tree_uri) - 1);
+        LOGI("TREE second poll_tree(%d) -> %s (%d)",
+             DEMO_TREE_REQUEST_CODE, status_name(second_tree), second_tree);
+        log_memory("after_tree");
+    } else if (uri_len != BLOOD_FS_ERR_INVALID_REQUEST_CODE && uri_len != BLOOD_FS_DOC_CONSUMED) {
+        LOGI("on_resume poll_tree(%d) -> %s (%d)",
+             DEMO_TREE_REQUEST_CODE, status_name(uri_len), uri_len);
+    }
 }
 
 static void on_destroy(ANativeActivity *activity) {
@@ -303,13 +333,13 @@ void ANativeActivity_onCreate(
     trigger_permission_check_and_request(1);
     log_memory("after_bench");
 
-    /* Launch SAF picker directly when permission is already granted so the flow is easy to test. */
+    /* Launch SAF folder picker on startup to test ACTION_OPEN_DOCUMENT_TREE end-to-end. */
     if (blood_fs_check_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES) == BLOOD_FS_STATUS_GRANTED) {
         int64_t s0 = monotonic_us();
-        int32_t saf_rc = blood_fs_open_document_picker(DEMO_DOC_REQUEST_CODE);
+        int32_t tree_rc = blood_fs_open_folder_picker(DEMO_TREE_REQUEST_CODE);
         int64_t s1 = monotonic_us();
-        LOGI("startup open_document_picker(%d) -> rc=%d in %lld us",
-             DEMO_DOC_REQUEST_CODE, saf_rc, (long long)(s1 - s0));
+        LOGI("startup open_folder_picker(%d) -> rc=%d in %lld us",
+             DEMO_TREE_REQUEST_CODE, tree_rc, (long long)(s1 - s0));
     }
 }
 

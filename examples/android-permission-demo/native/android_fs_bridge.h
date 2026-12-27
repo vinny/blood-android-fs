@@ -27,13 +27,16 @@ extern "C" {
 #define BLOOD_FS_ERR_ALREADY_PENDING        -4
 #define BLOOD_FS_ERR_PLATFORM               -5
 
-/* SAF document poll codes (non-negative return values are OS file descriptors). */
+/* SAF document and tree poll codes (non-negative document return values are OS fds). */
 #define BLOOD_FS_DOC_PENDING               -10
 #define BLOOD_FS_DOC_CANCELLED             -11
 #define BLOOD_FS_DOC_CONSUMED              -12
 
-/* Maximum number of tracked permission and document requests per table. */
+/* Maximum number of tracked permission, document, and tree requests per table. */
 #define BLOOD_FS_MAX_PENDING                32
+
+/* Maximum UTF-8 byte length stored for a granted tree URI (including NUL). */
+#define BLOOD_FS_MAX_URI_LEN                1024
 
 /*
  * Initializes the bridge with an ANativeActivity* pointer on Android.
@@ -104,6 +107,47 @@ int32_t blood_fs_poll_document(int32_t request_code);
 void blood_fs_on_document_result(int32_t request_code, int32_t fd);
 
 /*
+ * Opens Android's SAF folder picker (ACTION_OPEN_DOCUMENT_TREE).
+ * Returns 0 if dispatched, or a negative BLOOD_FS_ERR_* code on failure.
+ */
+int32_t blood_fs_open_folder_picker(int32_t request_code);
+
+/*
+ * Polls a previously issued SAF folder picker request.
+ * Copies the granted tree URI (UTF-8, without NUL terminator) into out_uri
+ * and returns its byte length (>= 0) once. Subsequent polls return
+ * BLOOD_FS_DOC_CONSUMED (-12).
+ * Returns BLOOD_FS_DOC_PENDING (-10), BLOOD_FS_DOC_CANCELLED (-11), or a
+ * negative BLOOD_FS_ERR_* code otherwise.
+ */
+int32_t blood_fs_poll_tree(int32_t request_code, uint8_t *out_uri, size_t out_cap);
+
+/*
+ * Records a SAF folder picker result (tree_uri string on success, NULL if cancelled).
+ * Thread-safe; called from the Activity's onActivityResult callback.
+ */
+void blood_fs_on_tree_result(int32_t request_code, const char *tree_uri);
+
+/*
+ * Lists direct children of folder_uri (or the tree root when folder_uri is NULL/empty)
+ * within tree_uri. Writes UTF-8 TSV lines of the form:
+ *   is_dir\tsize\tmime_type\tdocument_uri\tdisplay_name\n
+ * Returns bytes written (>= 0), or a negative BLOOD_FS_ERR_* code on failure.
+ */
+int32_t blood_fs_list_tree(
+    const char *tree_uri,
+    const char *folder_uri,
+    uint8_t *out_buf,
+    size_t out_cap
+);
+
+/*
+ * Opens a child document URI from a granted SAF tree in read-only mode.
+ * Returns a detached OS file descriptor (>= 0), or a negative BLOOD_FS_ERR_* code.
+ */
+int32_t blood_fs_open_tree_document(const char *doc_uri);
+
+/*
  * Returns the file size in bytes for an open document descriptor via fstat(),
  * or a negative BLOOD_FS_ERR_* code on failure.
  */
@@ -116,7 +160,8 @@ int64_t blood_fs_document_size(int32_t fd);
 int64_t blood_fs_document_read_at(int32_t fd, uint64_t offset, uint8_t *buf, size_t len);
 
 /*
- * Closes an OS file descriptor previously returned by blood_fs_poll_document.
+ * Closes an OS file descriptor previously returned by blood_fs_poll_document
+ * or blood_fs_open_tree_document.
  * Returns 0 on success, or a negative BLOOD_FS_ERR_* code on failure.
  */
 int32_t blood_fs_close_fd(int32_t fd);

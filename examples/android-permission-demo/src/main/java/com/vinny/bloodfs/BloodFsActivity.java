@@ -6,13 +6,18 @@ import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Minimal NativeActivity subclass that forwards runtime permission checks,
- * permission requests, SAF document picker launches, and results to the C/JNI shim.
+ * permission requests, SAF document/folder pickers, tree listing, and results
+ * to the C/JNI shim.
  */
 public class BloodFsActivity extends NativeActivity {
     public static final int PERM_READ_MEDIA_IMAGES = 1;
@@ -26,8 +31,11 @@ public class BloodFsActivity extends NativeActivity {
     private static final String PREFS_NAME = "blood_fs_prefs";
     private static final String ASKED_PREFIX = "asked_";
 
+    private final Set<Integer> folderRequestCodes = ConcurrentHashMap.newKeySet();
+
     private static native void nativeOnPermissionResult(int requestCode, int statusCode);
     private static native void nativeOnDocumentResult(int requestCode, int fd);
+    private static native void nativeOnTreeResult(int requestCode, String treeUri);
 
     private String resolveAndroidPermission(int permissionId) {
         if (permissionId == PERM_READ_MEDIA_IMAGES) {
@@ -63,6 +71,13 @@ public class BloodFsActivity extends NativeActivity {
             return STATUS_PERMANENTLY_DENIED;
         }
         return STATUS_DENIED;
+    }
+
+    private static String sanitizeField(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace('\t', ' ').replace('\r', ' ').replace('\n', ' ');
     }
 
     public int checkPermissionFromNative(int permissionId) {
@@ -105,6 +120,7 @@ public class BloodFsActivity extends NativeActivity {
 
     public int openDocumentPickerMimeFromNative(final int requestCode, final String mimeType) {
         final String effectiveMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType : "*/*";
+        folderRequestCodes.remove(requestCode);
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -116,6 +132,90 @@ public class BloodFsActivity extends NativeActivity {
             }
         });
         return 0;
+    }
+
+    public int openFolderPickerFromNative(final int requestCode) {
+        folderRequestCodes.add(requestCode);
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                intent.addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                );
+                startActivityForResult(intent, requestCode);
+            }
+        });
+        return 0;
+    }
+
+    public String listTreeEntriesFromNative(String treeUriStr, String folderUriStr) {
+        if (treeUriStr == null || treeUriStr.isEmpty()) {
+            return null;
+        }
+        Uri treeUri = Uri.parse(treeUriStr);
+        String parentDocId = (folderUriStr == null || folderUriStr.isEmpty())
+            ? DocumentsContract.getTreeDocumentId(treeUri)
+            : DocumentsContract.getDocumentId(Uri.parse(folderUriStr));
+        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId);
+        String[] projection = new String[] {
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
+        };
+
+        StringBuilder out = new StringBuilder();
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(childrenUri, projection, null, null, null);
+            if (cursor == null) {
+                return null;
+            }
+            while (cursor.moveToNext()) {
+                String docId = cursor.getString(0);
+                String name = sanitizeField(cursor.getString(1));
+                String mime = sanitizeField(cursor.getString(2));
+                long size = cursor.isNull(3) ? 0L : Math.max(0L, cursor.getLong(3));
+                int isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime) ? 1 : 0;
+                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+
+                out.append(isDir)
+                    .append('\t')
+                    .append(size)
+                    .append('\t')
+                    .append(mime)
+                    .append('\t')
+                    .append(sanitizeField(docUri.toString()))
+                    .append('\t')
+                    .append(name)
+                    .append('\n');
+            }
+            return out.toString();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
+    }
+
+    public int openTreeDocumentFromNative(String docUriStr) {
+        if (docUriStr == null || docUriStr.isEmpty()) {
+            return -1;
+        }
+        try {
+            ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(Uri.parse(docUriStr), "r");
+            if (pfd == null) {
+                return -1;
+            }
+            return pfd.detachFd();
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     @Override
@@ -140,6 +240,23 @@ public class BloodFsActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (folderRequestCodes.remove(requestCode)) {
+            if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+                nativeOnTreeResult(requestCode, null);
+                return;
+            }
+            Uri treeUri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(
+                    treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                );
+            } catch (SecurityException ignored) {
+                // Some document providers do not grant persistable permissions.
+            }
+            nativeOnTreeResult(requestCode, treeUri.toString());
+            return;
+        }
+
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             nativeOnDocumentResult(requestCode, -1);
             return;
