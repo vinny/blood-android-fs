@@ -175,6 +175,53 @@ pub fn MimeFilter.as_str(m: MimeFilter) -> str {
     }
 }
 
+/// Result of polling an asynchronous SAF folder picker request.
+pub enum TreePoll {
+    Pending
+    Cancelled
+    Ready(str)
+}
+
+/// Single directory or file entry returned when listing a granted SAF tree.
+@derive(Eq, Show)
+pub struct TreeEntry {
+    pub is_dir: bool
+    pub size: u64
+    pub mime_type: str
+    pub uri: str
+    pub name: str
+}
+
+/// Parses newline-delimited TSV entries produced by blood_fs_list_tree:
+/// is_dir\tsize\tmime_type\tdocument_uri\tdisplay_name\n
+pub fn parse_tree_entries(tsv: str) -> Vec<TreeEntry> {
+    let entries: Vec<TreeEntry> = []
+    let lines = tsv.lines()
+    for line in lines {
+        if line.is_empty() {
+            continue
+        }
+        let parts = line.split("\t")
+        if parts.len() < 5 {
+            continue
+        }
+        let is_dir = parts[0] == "1"
+        let size = try {
+            std.num.parse_u64(parts[1])?
+        } catch {
+            _ => 0
+        }
+        entries.push(TreeEntry {
+            is_dir,
+            size,
+            mime_type: parts[2].clone(),
+            uri: parts[3].clone(),
+            name: parts[4].clone(),
+        })
+    }
+    entries
+}
+
 /// Maps a negative C ABI return code into an FsError.
 pub fn error_from_abi(code: i32) -> FsError {
     match code {

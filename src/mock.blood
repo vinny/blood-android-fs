@@ -66,20 +66,62 @@ pub struct MockDocumentContent {
     pub data: Vec<u8>
 }
 
+/// Scripted outcome for a SAF folder picker call under AndroidFs.Mock.
+pub enum MockTreeOutcome {
+    Cancelled
+    Uri(str)
+}
+
+/// Scripted behavior for consecutive open_folder_picker calls.
+pub struct MockTreeRule {
+    pub outcomes: Vec<MockTreeOutcome>
+    pub polls_until_ready: u64 = 0
+}
+
+/// Builds a tree rule with scripted outcomes and pending poll count.
+pub fn MockTreeRule.scripted(
+    move outcomes: Vec<MockTreeOutcome>,
+    polls_until_ready: u64,
+) -> MockTreeRule {
+    MockTreeRule {
+        outcomes,
+        polls_until_ready,
+    }
+}
+
+/// Scripted directory listing for a (tree_uri, folder_uri) pair under AndroidFs.Mock.
+pub struct MockTreeFolder {
+    pub tree_uri: str
+    pub folder_uri: str
+    pub entries: Vec<TreeEntry>
+}
+
+/// Scripted mapping from a child document URI inside a tree to a mock fd.
+pub struct MockTreeFile {
+    pub doc_uri: str
+    pub fd: i32
+}
+
 /// Configuration passed to AndroidFs.Mock.
 pub struct MockConfig {
     pub rules: Vec<MockRule>
     pub document_rule: MockDocumentRule = MockDocumentRule { outcomes: [], polls_until_ready: 0 }
     pub document_contents: Vec<MockDocumentContent> = []
+    pub tree_rule: MockTreeRule = MockTreeRule { outcomes: [], polls_until_ready: 0 }
+    pub tree_folders: Vec<MockTreeFolder> = []
+    pub tree_files: Vec<MockTreeFile> = []
     pub initialized: bool = true
 }
 
-/// Creates a default initialized mock configuration with no document rules.
+/// Creates a default initialized mock configuration with no document or tree rules.
 pub fn MockConfig.new(move rules: Vec<MockRule>) -> MockConfig {
     MockConfig {
         rules,
         document_rule: MockDocumentRule { outcomes: [], polls_until_ready: 0 },
         document_contents: [],
+        tree_rule: MockTreeRule { outcomes: [], polls_until_ready: 0 },
+        tree_folders: [],
+        tree_files: [],
         initialized: true,
     }
 }
@@ -93,6 +135,9 @@ pub fn MockConfig.with_documents(
         rules,
         document_rule,
         document_contents: [],
+        tree_rule: MockTreeRule { outcomes: [], polls_until_ready: 0 },
+        tree_folders: [],
+        tree_files: [],
         initialized: true,
     }
 }
@@ -107,6 +152,27 @@ pub fn MockConfig.with_document_contents(
         rules,
         document_rule,
         document_contents,
+        tree_rule: MockTreeRule { outcomes: [], polls_until_ready: 0 },
+        tree_folders: [],
+        tree_files: [],
+        initialized: true,
+    }
+}
+
+/// Creates an initialized mock configuration with scripted SAF tree support.
+pub fn MockConfig.with_trees(
+    move tree_rule: MockTreeRule,
+    move tree_folders: Vec<MockTreeFolder>,
+    move tree_files: Vec<MockTreeFile>,
+    move document_contents: Vec<MockDocumentContent>,
+) -> MockConfig {
+    MockConfig {
+        rules: [],
+        document_rule: MockDocumentRule { outcomes: [], polls_until_ready: 0 },
+        document_contents,
+        tree_rule,
+        tree_folders,
+        tree_files,
         initialized: true,
     }
 }
@@ -117,6 +183,9 @@ pub fn MockConfig.uninitialized() -> MockConfig {
         rules: [],
         document_rule: MockDocumentRule { outcomes: [], polls_until_ready: 0 },
         document_contents: [],
+        tree_rule: MockTreeRule { outcomes: [], polls_until_ready: 0 },
+        tree_folders: [],
+        tree_files: [],
         initialized: false,
     }
 }
@@ -151,16 +220,29 @@ priv struct PendingDocEntry {
     consumed: bool
 }
 
+priv struct PendingTreeEntry {
+    request_code: i32
+    remaining_polls: u64
+    outcome: MockTreeOutcome
+    completed: bool
+    consumed: bool
+}
+
 priv struct MockState {
     initialized: bool
     rules: Vec<MockRule>
     document_rule: MockDocumentRule
     document_counter: u64
+    tree_rule: MockTreeRule
+    tree_counter: u64
     statuses: Vec<StatusEntry>
     counters: Vec<RequestCounter>
     requests: Vec<PendingEntry>
     doc_requests: Vec<PendingDocEntry>
+    tree_requests: Vec<PendingTreeEntry>
     document_contents: Vec<MockDocumentContent>
+    tree_folders: Vec<MockTreeFolder>
+    tree_files: Vec<MockTreeFile>
     closed_fds: Vec<i32>
 }
 
@@ -222,6 +304,17 @@ priv fn next_document_outcome(mut state: MockState) -> (MockDocumentOutcome, u64
     (state.document_rule.outcomes[pick], state.document_rule.polls_until_ready)
 }
 
+priv fn next_tree_outcome(mut state: MockState) -> (MockTreeOutcome, u64) {
+    let idx = state.tree_counter
+    state.tree_counter += 1
+    let n = state.tree_rule.outcomes.len()
+    if n == 0 {
+        return (.Cancelled, state.tree_rule.polls_until_ready)
+    }
+    let pick = if idx < n { idx } else { n - 1 }
+    (state.tree_rule.outcomes[pick].clone(), state.tree_rule.polls_until_ready)
+}
+
 priv fn build_mock_state(move config: MockConfig) -> MockState {
     let statuses: Vec<StatusEntry> = []
     for rule in config.rules {
@@ -232,11 +325,16 @@ priv fn build_mock_state(move config: MockConfig) -> MockState {
         rules: config.rules,
         document_rule: config.document_rule,
         document_counter: 0,
+        tree_rule: config.tree_rule,
+        tree_counter: 0,
         statuses,
         counters: [],
         requests: [],
         doc_requests: [],
+        tree_requests: [],
         document_contents: config.document_contents,
+        tree_folders: config.tree_folders,
+        tree_files: config.tree_files,
         closed_fds: [],
     }
 }
@@ -390,6 +488,90 @@ pub layer AndroidFs.Mock(move config: MockConfig): AndroidFs {
             fail FsError.new(.InvalidRequestCode, request_code)
         }
         document_poll_from_abi(code)?
+    }
+
+    fn open_folder_picker(request_code: i32) fails { FsError } {
+        std.sync.Shared.with_mutex<MockState, ()>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            if request_code <= 0 {
+                fail FsError.new(.InvalidRequestCode, request_code)
+            }
+            for req in st.tree_requests {
+                if req.request_code == request_code && !req.completed {
+                    fail FsError.new(.AlreadyPending, request_code)
+                }
+            }
+            let (outcome, polls_until_ready) = next_tree_outcome(mut st)
+            st.tree_requests.push(PendingTreeEntry {
+                request_code,
+                remaining_polls: polls_until_ready,
+                outcome,
+                completed: false,
+                consumed: false,
+            })
+        }
+    }
+
+    fn poll_tree(request_code: i32) -> TreePoll fails { FsError } {
+        std.sync.Shared.with_mutex<MockState, TreePoll>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            if request_code <= 0 {
+                fail FsError.new(.InvalidRequestCode, request_code)
+            }
+            for i in 0..st.tree_requests.len() {
+                if st.tree_requests[i].request_code == request_code {
+                    if st.tree_requests[i].consumed {
+                        fail FsError.new(.DocumentConsumed, -12)
+                    }
+                    if st.tree_requests[i].remaining_polls > 0 {
+                        st.tree_requests[i].remaining_polls -= 1
+                        return .Pending
+                    }
+                    st.tree_requests[i].completed = true
+                    match st.tree_requests[i].outcome {
+                        .Cancelled => return .Cancelled
+                        .Uri(uri) => {
+                            st.tree_requests[i].consumed = true
+                            return .Ready(uri.clone())
+                        }
+                    }
+                }
+            }
+            fail FsError.new(.InvalidRequestCode, request_code)
+        }
+    }
+
+    fn list_tree(tree_uri: str, folder_uri: str) -> Vec<TreeEntry> fails { FsError } {
+        std.sync.Shared.with_mutex<MockState, Vec<TreeEntry>>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            for folder in st.tree_folders {
+                if folder.tree_uri == tree_uri && folder.folder_uri == folder_uri {
+                    return folder.entries.clone()
+                }
+            }
+            []
+        }
+    }
+
+    fn open_tree_document(doc_uri: str) -> DocumentFd fails { FsError } {
+        let raw: i32 = std.sync.Shared.with_mutex<MockState, i32>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            for entry in st.tree_files {
+                if entry.doc_uri == doc_uri {
+                    return entry.fd
+                }
+            }
+            fail FsError.new(.PlatformError, -5)
+        }
+        DocumentFd.from_raw(raw)?
     }
 
     fn document_size(fd: DocumentFd) -> u64 fails { FsError } {

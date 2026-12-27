@@ -9,6 +9,10 @@ pub service AndroidFs {
     fn open_document_picker(request_code: i32) fails { FsError }
     fn open_document_picker_mime(request_code: i32, mime_type: str) fails { FsError }
     fn poll_document(request_code: i32) -> DocumentPoll fails { FsError }
+    fn open_folder_picker(request_code: i32) fails { FsError }
+    fn poll_tree(request_code: i32) -> TreePoll fails { FsError }
+    fn list_tree(tree_uri: str, folder_uri: str) -> Vec<TreeEntry> fails { FsError }
+    fn open_tree_document(doc_uri: str) -> DocumentFd fails { FsError }
     fn document_size(fd: DocumentFd) -> u64 fails { FsError }
     fn document_read_at(fd: DocumentFd, offset: u64, mut buf: [u8]) -> u64 fails { FsError }
     fn close_document(move fd: DocumentFd) fails { FsError }
@@ -52,6 +56,26 @@ pub fn open_document_picker_for(request_code: i32, filter: MimeFilter) needs { A
 /// Polls the result of a previously issued SAF document picker request.
 pub fn poll_document(request_code: i32) -> DocumentPoll needs { AndroidFs } fails { FsError } {
     AndroidFs.poll_document(request_code)?
+}
+
+/// Opens Android's SAF folder picker (ACTION_OPEN_DOCUMENT_TREE).
+pub fn open_folder_picker(request_code: i32) needs { AndroidFs } fails { FsError } {
+    AndroidFs.open_folder_picker(request_code)?
+}
+
+/// Polls the result of a previously issued SAF folder picker request.
+pub fn poll_tree(request_code: i32) -> TreePoll needs { AndroidFs } fails { FsError } {
+    AndroidFs.poll_tree(request_code)?
+}
+
+/// Lists direct children of folder_uri (or the tree root when empty) inside tree_uri.
+pub fn list_tree(tree_uri: str, folder_uri: str) -> Vec<TreeEntry> needs { AndroidFs } fails { FsError } {
+    AndroidFs.list_tree(tree_uri, folder_uri)?
+}
+
+/// Opens a child document URI from a granted SAF tree as a linear DocumentFd.
+pub fn open_tree_document(doc_uri: str) -> DocumentFd needs { AndroidFs } fails { FsError } {
+    AndroidFs.open_tree_document(doc_uri)?
 }
 
 /// Returns the total byte length of an open DocumentFd.
