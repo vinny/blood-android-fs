@@ -38,6 +38,7 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 - `native/android_fs_bridge.c` — C11/JNI bridge using `stdatomic.h`
 - `native/CMakeLists.txt` — CMake build script for `libblood_android_fs.so`
 - `tests/permission_flow_test.blood` — host-side permission flow tests
+- `tests/bench_ffi_test.blood` — host-side 10k-iteration mock and ABI decode benchmarks
 - `workspace.blood` — workspace manifest covering the library and demo package
 - `examples/android-permission-demo/` — minimal `NativeActivity` Android demo (`AndroidManifest.xml`, `build.gradle`, `BloodFsActivity.java`, `native/demo_activity.c`, `src/main.blood`)
 
@@ -110,10 +111,44 @@ Build `libblood_android_fs.so` for `arm64-v8a` with the NDK:
 
 You can also use `native/CMakeLists.txt` with the Android NDK CMake toolchain file.
 
+## Benchmarks
+
+Measured on a physical **moto g85 5G** (Android 16 / API 36, `arm64-v8a`) running `examples/android-permission-demo/` built directly with NDK `30.0.16248370` (`-O2`, stripped) and Android SDK `build-tools/36.0.0` (no Gradle).
+
+### Binary size
+
+| Artifact | Unstripped | Stripped |
+| :--- | ---: | ---: |
+| `libblood_android_fs.so` (C/JNI shim) | 14,032 B | 10,984 B |
+| `libblood_fs_demo.so` (shim + demo host + benchmark) | 20,008 B | 15,744 B |
+| `blood_fs_demo.apk` (signed debug APK) | — | 41,442 B |
+
+### Latency and cold start
+
+| Metric | Value |
+| :--- | ---: |
+| `blood_fs_init` (global ref + `jmethodID` cache) | 13 µs |
+| First `check_permission` (cold, includes `SharedPreferences` read) | 1,484 µs |
+| 10,000 × `check_permission` (C ↔ JNI ↔ Java) | 18,134 µs total (1.813 µs avg) |
+| `request_permission` dispatch (`runOnUiThread` + system dialog) | 11,262 µs |
+| Cold start to `GrantPermissionsActivity` (`am start -W`) | 561 ms (`WaitTime`: 569 ms) |
+
+### Memory (`/proc/self/status`)
+
+| Point | `VmRSS` | `VmHWM` |
+| :--- | ---: | ---: |
+| Before `blood_fs_init` | 90,672 kB | 90,692 kB |
+| After `blood_fs_init` | 90,672 kB | 90,692 kB |
+| After 10k benchmark + permission request | 93,116 kB | 93,116 kB |
+| On `onResume` (`poll_result` = `Pending`) | 93,116 kB | 93,116 kB |
+
+*(Note: Android's Zygote/ART baseline dominates the process RSS. The shim itself adds 0 kB on init.)*
+
 ## Limitations
 
 ### Project
-- The JNI bridge and `examples/android-permission-demo/` have been compiled with the Android NDK (`arm64-v8a`) and `javac` (API 35), but have not yet been tested on a physical Android device.
+- Verified on one physical device (Android 16 / API 36, `arm64-v8a`); the Android 10–12 (`READ_EXTERNAL_STORAGE`) fallback path has not been tested on physical hardware yet.
+- The demo APK currently drives the C/JNI shim directly from `demo_activity.c`; linking the Blood `src/main.blood` runtime into the Android `cdylib` (`blood build --emit cdylib --target android-arm64`) is not yet wired into the APK build script.
 - `Permission.SafOpenDocument` is currently only a reserved ID; `ACTION_OPEN_DOCUMENT` picker and file-descriptor handling are not implemented yet.
 - The native slot table holds up to `32` tracked request codes at a time (`BLOOD_FS_MAX_PENDING`).
 
