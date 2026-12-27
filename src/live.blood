@@ -1,0 +1,35 @@
+namespace blood_android_fs
+
+/// Initializes the native Android JNI bridge with an ANativeActivity pointer.
+/// Call once during Activity startup before providing AndroidFs.Live.
+pub fn init_native(activity: Option<std.ffi.Ptr<u8>>) needs { NativeFsBridge } fails { FsError } {
+    let rc = NativeFsBridge.init(activity)
+    if rc != 0 {
+        fail error_from_abi(rc)
+    }
+}
+
+/// Releases cached JNI global references held by the native bridge.
+pub fn shutdown_native() needs { NativeFsBridge } {
+    NativeFsBridge.shutdown()
+}
+
+/// Live AndroidFs layer backed by the C/JNI shim in native/android_fs_bridge.c.
+pub layer AndroidFs.Live: AndroidFs needs { NativeFsBridge } {
+    fn check_permission(permission: Permission) -> PermissionStatus fails { FsError } {
+        let code = NativeFsBridge.check_permission(permission.id())
+        status_from_abi(code)?
+    }
+
+    fn request_permission(permission: Permission, request_code: i32) fails { FsError } {
+        let rc = NativeFsBridge.request_permission(permission.id(), request_code)
+        if rc != 0 {
+            fail error_from_abi(rc)
+        }
+    }
+
+    fn poll_result(request_code: i32) -> PollStatus fails { FsError } {
+        let code = NativeFsBridge.poll_result(request_code)
+        poll_from_abi(code)?
+    }
+}

@@ -1,0 +1,11 @@
+namespace blood_android_fs
+
+/// Low-level C ABI bindings for native/android_fs_bridge.c.
+/// Contains no business logic and uses no std.Unsafe.
+extern service NativeFsBridge {
+    fn init(native_activity_ptr: Option<std.ffi.Ptr<u8>>) -> i32 = "blood_fs_init"
+    fn shutdown() = "blood_fs_shutdown"
+    fn check_permission(permission_id: i32) -> i32 = "blood_fs_check_permission"
+    fn request_permission(permission_id: i32, request_code: i32) -> i32 = "blood_fs_request_permission"
+    fn poll_result(request_code: i32) -> i32 = "blood_fs_poll_result"
+}

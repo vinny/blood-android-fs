@@ -3,4 +3,18 @@ Package {
     name: "blood_android_fs"
     version: "0.1.0"
     caps: []
+    ffi: Ffi {
+        symbols: [
+            "blood_fs_init",
+            "blood_fs_shutdown",
+            "blood_fs_check_permission",
+            "blood_fs_request_permission",
+            "blood_fs_poll_result",
+        ]
+        common: Link {
+            c_sources: ["native/android_fs_bridge.c"]
+            include_dirs: ["native"]
+            c_flags: ["-std=c11"]
+        }
+    }
 }

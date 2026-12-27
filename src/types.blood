@@ -121,14 +121,25 @@ pub fn FsError.new(kind: FsErrorKind, code: i32) -> FsError {
     FsError { kind, code }
 }
 
+/// Maps a negative C ABI return code into an FsError.
+pub fn error_from_abi(code: i32) -> FsError {
+    match code {
+        -1 => FsError.new(.NotInitialized, code)
+        -2 => FsError.new(.InvalidPermission, code)
+        -3 => FsError.new(.InvalidRequestCode, code)
+        -4 => FsError.new(.AlreadyPending, code)
+        -5 => FsError.new(.PlatformError, code)
+        _ => FsError.new(.UnknownCode, code)
+    }
+}
+
 /// Translates a check_permission C ABI return value into PermissionStatus.
 pub fn status_from_abi(code: i32) -> PermissionStatus fails { FsError } {
     match code {
         0 => .Granted
         1 => .Denied
         2 => .PermanentlyDenied
-        -1 => fail FsError.new(.NotInitialized, code)
-        _ => fail FsError.new(.UnknownCode, code)
+        _ => fail error_from_abi(code)
     }
 }
 
@@ -139,7 +150,6 @@ pub fn poll_from_abi(code: i32) -> PollStatus fails { FsError } {
         1 => .Denied
         2 => .PermanentlyDenied
         3 => .Pending
-        -1 => fail FsError.new(.NotInitialized, code)
-        _ => fail FsError.new(.UnknownCode, code)
+        _ => fail error_from_abi(code)
     }
 }
