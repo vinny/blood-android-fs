@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 #ifdef __ANDROID__
@@ -15,12 +16,33 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static const int32_t DEMO_REQUEST_CODE = 1001;
+static const int32_t BENCH_ITERATIONS = 10000;
 static AInputQueue *g_input_queue = NULL;
 
 static int64_t monotonic_us(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000000LL + (int64_t)ts.tv_nsec / 1000LL;
+}
+
+static void log_memory(const char *label) {
+    FILE *f = fopen("/proc/self/status", "r");
+    char line[256];
+    long vm_rss_kb = -1;
+    long vm_hwm_kb = -1;
+
+    if (f == NULL) {
+        return;
+    }
+    while (fgets(line, sizeof(line), f) != NULL) {
+        if (strncmp(line, "VmRSS:", 6) == 0) {
+            sscanf(line + 6, "%ld", &vm_rss_kb);
+        } else if (strncmp(line, "VmHWM:", 6) == 0) {
+            sscanf(line + 6, "%ld", &vm_hwm_kb);
+        }
+    }
+    fclose(f);
+    LOGI("MEM[%s] VmRSS=%ld kB VmHWM=%ld kB", label, vm_rss_kb, vm_hwm_kb);
 }
 
 static const char *status_name(int32_t code) {
@@ -38,11 +60,32 @@ static const char *status_name(int32_t code) {
     }
 }
 
-static void trigger_permission_check_and_request(void) {
+static void run_check_benchmark(void) {
+    int64_t t0 = monotonic_us();
+    int32_t granted = 0;
+    int32_t i;
+
+    for (i = 0; i < BENCH_ITERATIONS; i++) {
+        if (blood_fs_check_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES) == BLOOD_FS_STATUS_GRANTED) {
+            granted++;
+        }
+    }
+    int64_t t1 = monotonic_us();
+    int64_t total_us = t1 - t0;
+    double avg_us = (double)total_us / (double)BENCH_ITERATIONS;
+    LOGI("BENCH check_permission x%d total=%lld us avg=%.3f us granted=%d",
+         BENCH_ITERATIONS, (long long)total_us, avg_us, granted);
+}
+
+static void trigger_permission_check_and_request(int run_bench) {
     int64_t t0 = monotonic_us();
     int32_t status = blood_fs_check_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES);
     int64_t t1 = monotonic_us();
     LOGI("check_permission -> %s (%d) in %lld us", status_name(status), status, (long long)(t1 - t0));
+
+    if (run_bench) {
+        run_check_benchmark();
+    }
 
     if (status == BLOOD_FS_STATUS_DENIED) {
         int64_t r0 = monotonic_us();
@@ -69,7 +112,7 @@ static int on_input_event(int fd, int events, void *data) {
             int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
             if (action == AMOTION_EVENT_ACTION_DOWN) {
                 LOGI("touch down: checking/requesting permission");
-                trigger_permission_check_and_request();
+                trigger_permission_check_and_request(0);
                 handled = 1;
             }
         }
@@ -100,6 +143,7 @@ static void on_resume(ANativeActivity *activity) {
     int32_t polled = blood_fs_poll_result(DEMO_REQUEST_CODE);
     if (polled != BLOOD_FS_ERR_INVALID_REQUEST_CODE) {
         LOGI("on_resume poll_result(%d) -> %s (%d)", DEMO_REQUEST_CODE, status_name(polled), polled);
+        log_memory("after_resume");
     }
 }
 
@@ -126,6 +170,8 @@ void ANativeActivity_onCreate(
     activity->callbacks->onResume = on_resume;
     activity->callbacks->onDestroy = on_destroy;
 
+    log_memory("before_init");
+
     t0 = monotonic_us();
     init_rc = blood_fs_init(activity);
     t1 = monotonic_us();
@@ -136,7 +182,9 @@ void ANativeActivity_onCreate(
     }
 
     LOGI("blood_fs_init ok in %lld us", (long long)(t1 - t0));
-    trigger_permission_check_and_request();
+    log_memory("after_init");
+    trigger_permission_check_and_request(1);
+    log_memory("after_bench");
 }
 
 void blood_fs_demo_log(int32_t code) {
