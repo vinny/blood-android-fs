@@ -47,6 +47,9 @@ jobs:
           fi
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Check vendored C header parity
+        run: cmp -s native/android_fs_bridge.h examples/android-permission-demo/native/android_fs_bridge.h
+
       - name: Show Blood version
         run: blood --version
 

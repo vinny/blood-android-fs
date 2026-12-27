@@ -110,6 +110,7 @@ public class BloodFsActivity extends NativeActivity {
             public void run() {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                 intent.setType(effectiveMime);
                 startActivityForResult(intent, requestCode);
             }
@@ -144,6 +145,13 @@ public class BloodFsActivity extends NativeActivity {
             return;
         }
         Uri uri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+            );
+        } catch (SecurityException ignored) {
+            // Some document providers do not grant persistable permissions.
+        }
         try {
             ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r");
             if (pfd == null) {

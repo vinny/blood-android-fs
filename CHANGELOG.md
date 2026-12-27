@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `takePersistableUriPermission` (with `FLAG_GRANT_PERSISTABLE_URI_PERMISSION`) in `BloodFsActivity.java` for providers that allow persistable read access across restarts.
+- Vendored C header parity check (`cmp -s`) in `.github/workflows/blood-tests.yml`.
+- `blood.so` listing badge in `README.md`.
+
+### Removed
+- Unused `examples/android-permission-demo/build.gradle` (APK builds use `scripts/build-demo-apk.{ps1,sh}` without Gradle).
+
 ## [0.1.0] - 2026-12-27
 
 ### Added
