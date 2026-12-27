@@ -38,6 +38,8 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 - `native/android_fs_bridge.c` — C11/JNI bridge using `stdatomic.h`
 - `native/CMakeLists.txt` — CMake build script for `libblood_android_fs.so`
 - `tests/permission_flow_test.blood` — host-side permission flow tests
+- `workspace.blood` — workspace manifest covering the library and demo package
+- `examples/android-permission-demo/` — minimal `NativeActivity` Android demo (`AndroidManifest.xml`, `build.gradle`, `BloodFsActivity.java`, `native/demo_activity.c`, `src/main.blood`)
 
 ## Requirements
 
@@ -111,7 +113,7 @@ You can also use `native/CMakeLists.txt` with the Android NDK CMake toolchain fi
 ## Limitations
 
 ### Project
-- There is no bundled Android demo app or `BloodFsActivity.java` in this repository yet, and the JNI bridge has not been run on a physical Android device.
+- The JNI bridge and `examples/android-permission-demo/` have been compiled with the Android NDK (`arm64-v8a`) and `javac` (API 35), but have not yet been tested on a physical Android device.
 - `Permission.SafOpenDocument` is currently only a reserved ID; `ACTION_OPEN_DOCUMENT` picker and file-descriptor handling are not implemented yet.
 - The native slot table holds up to `32` tracked request codes at a time (`BLOOD_FS_MAX_PENDING`).
 

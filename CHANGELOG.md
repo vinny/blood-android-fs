@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Minimal Android `NativeActivity` demo app in `examples/android-permission-demo/` (`AndroidManifest.xml`, `build.gradle`, `BloodFsActivity.java`, `package.blood`, `src/main.blood`, `native/demo_activity.c`, and vendored `native/android_fs_bridge.h`).
+- Root `workspace.blood` linking the core package and demo app so `blood check` and `blood test` validate both together.
 - Minimal C11/JNI bridge (`native/android_fs_bridge.h`, `native/android_fs_bridge.c`) with cached `jmethodID` lookups on init and lock-free `stdatomic.h` pending-request slots.
 - CMake build definition (`native/CMakeLists.txt`) for `libblood_android_fs.so`.
 - Blood FFI declarations (`src/ffi.blood`) and live service layer (`src/live.blood`) with no `std.Unsafe`.
