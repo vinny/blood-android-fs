@@ -91,3 +91,39 @@ test "double close on same mock fd fails" {
         assert err_kind == .PlatformError
     }
 }
+
+test "mime filter presets and document size/read_at" {
+    assert MimeFilter.Any.as_str() == "*/*"
+    assert MimeFilter.Image.as_str() == "image/*"
+    assert MimeFilter.Pdf.as_str() == "application/pdf"
+    assert MimeFilter.Epub.as_str() == "application/epub+zip"
+    assert MimeFilter.Text.as_str() == "text/*"
+
+    let sample: Vec<u8> = b"hello blood saf"
+    let config = MockConfig.with_document_contents(
+        [],
+        MockDocumentRule.scripted([.Fd(21)], 0),
+        [MockDocumentContent { fd: 21, data: sample }],
+    )
+    provide { AndroidFs.Mock(move config) } {
+        open_document_picker_for(600, .Pdf)?
+        let polled = poll_document(600)?
+        match move polled {
+            .Ready(fd) => {
+                defer close_document_quiet(move fd)
+                assert document_size(fd)? == 15
+
+                let buf: [u8; 5] = [0, 0, 0, 0, 0]
+                let n = document_read_at(fd, 6, mut buf)?
+                assert n == 5
+                assert buf[0] == 'b'
+                assert buf[4] == 'd'
+
+                let eof = document_read_at(fd, 15, mut buf)?
+                assert eof == 0
+            }
+            .Pending => fail FsError.new(.PlatformError, -10)
+            .Cancelled => fail FsError.new(.PlatformError, -11)
+        }
+    }
+}
