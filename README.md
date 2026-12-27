@@ -11,7 +11,8 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 
 ## What it does
 
-- Abstracts Android storage permission checks, permission requests, and SAF document picking (`ACTION_OPEN_DOCUMENT`) behind the `AndroidFs` effect service (`check`, `request`, `poll`, `has_permission`, `open_document_picker`, `open_document_picker_mime`, `open_document_picker_for`, `poll_document`, `document_size`, `document_read_at`, `close_document`).
+- Abstracts Android storage permission checks, permission requests, SAF document picking (`ACTION_OPEN_DOCUMENT`), and SAF folder tree navigation (`ACTION_OPEN_DOCUMENT_TREE`) behind the `AndroidFs` effect service (`check`, `request`, `poll`, `has_permission`, `open_document_picker`, `open_document_picker_mime`, `open_document_picker_for`, `poll_document`, `open_folder_picker`, `poll_tree`, `list_tree`, `open_tree_document`, `document_size`, `document_read_at`, `close_document`).
+- Lists real directory hierarchies (`TreeEntry`: `is_dir`, `size`, `mime_type`, `uri`, `name`) inside a user-granted folder tree and opens child files as the same linear `DocumentFd`.
 - Supports MIME type filtering (`MimeFilter` presets or custom MIME strings) and safe positioned reads (`pread`) plus file size queries (`fstat`) on open documents.
 - Returns picked documents as a `linear struct DocumentFd` so the Blood compiler enforces closing every descriptor once.
 - Maps permission IDs and status codes across a small, stable `int32_t` C ABI (`Permission`, `PermissionStatus`, `PollStatus`, `DocumentPoll`, `FsError`).
@@ -31,6 +32,7 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 
 - **Permission status:** `0` (`Granted`), `1` (`Denied`), `2` (`PermanentlyDenied`), `3` (`Pending`, poll only)
 - **Document poll:** `>= 0` (detached OS `fd`, returned once), `-10` (`Pending`), `-11` (`Cancelled`), `-12` (`DocumentConsumed`)
+- **Tree poll:** `>= 0` (UTF-8 URI byte length copied into `out_uri`, returned once), `-10` (`Pending`), `-11` (`Cancelled`), `-12` (`DocumentConsumed`)
 - **Errors:** `-1` (`NotInitialized`), `-2` (`InvalidPermission`), `-3` (`InvalidRequestCode`), `-4` (`AlreadyPending`), `-5` (`PlatformError`)
 
 ## Layout
@@ -46,6 +48,7 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 - `native/CMakeLists.txt` — CMake build script for `libblood_android_fs.so`
 - `tests/permission_flow_test.blood` — host-side permission flow tests
 - `tests/saf_document_test.blood` — host-side SAF document picker and linear `DocumentFd` tests
+- `tests/saf_tree_test.blood` — host-side SAF folder tree navigation, TSV parsing, and child file read tests
 - `tests/bench_ffi_test.blood` — host-side 10k-iteration mock and ABI decode benchmarks
 - `workspace.blood` — workspace manifest covering the library and demo package
 - `examples/android-permission-demo/` — minimal `NativeActivity` Android demo (`AndroidManifest.xml`, `BloodFsActivity.java`, `native/demo_activity.c`, `src/main.blood`)

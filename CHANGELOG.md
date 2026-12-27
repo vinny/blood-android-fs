@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
+- SAF folder tree support (`ACTION_OPEN_DOCUMENT_TREE`) across the C/JNI bridge (`blood_fs_open_folder_picker`, `blood_fs_poll_tree`, `blood_fs_on_tree_result`, `blood_fs_list_tree`, `blood_fs_open_tree_document`), `BloodFsActivity.java` (with `FLAG_GRANT_PREFIX_URI_PERMISSION` and `takePersistableUriPermission`), and Blood API (`TreePoll`, `TreeEntry`, `parse_tree_entries`, `open_folder_picker`, `poll_tree`, `list_tree`, `open_tree_document`).
+- Mock tree support (`MockTreeOutcome`, `MockTreeRule`, `MockTreeFolder`, `MockTreeFile`, `MockConfig.with_trees`) and host-side tests in `tests/saf_tree_test.blood`.
 - `takePersistableUriPermission` (with `FLAG_GRANT_PERSISTABLE_URI_PERMISSION`) in `BloodFsActivity.java` for providers that allow persistable read access across restarts.
 - Vendored C header parity check (`cmp -s`) in `.github/workflows/blood-tests.yml`.
 - `blood.so` listing badge in `README.md`.
