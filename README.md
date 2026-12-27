@@ -6,11 +6,11 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 
 ## What it does
 
-- Abstracts Android storage permission checks and asynchronous requests behind the `AndroidFs` effect service (`check`, `request`, `poll`, `has_permission`).
-- Maps permission IDs and status codes across a small, stable `int32_t` C ABI (`Permission`, `PermissionStatus`, `PollStatus`, `FsError`).
-- Provides `AndroidFs.Mock` for running full permission flow tests on a PC without an emulator or Android device.
+- Abstracts Android storage permission checks, permission requests, and SAF document picking (`ACTION_OPEN_DOCUMENT`) behind the `AndroidFs` effect service (`check`, `request`, `poll`, `has_permission`, `open_document_picker`, `poll_document`, `close_document`).
+- Returns picked documents as a `linear struct DocumentFd` so the Blood compiler enforces closing every descriptor once.
+- Maps permission IDs and status codes across a small, stable `int32_t` C ABI (`Permission`, `PermissionStatus`, `PollStatus`, `DocumentPoll`, `FsError`).
+- Provides `AndroidFs.Mock` for running full permission and SAF document flow tests on a PC without an emulator or Android device.
 - Provides `AndroidFs.Live` backed by a thread-safe (`stdatomic.h`) C/JNI bridge that caches `jmethodID` lookups once during initialization.
-- Reserves `Permission.SafOpenDocument` (ID `10`) for upcoming Storage Access Framework (`ACTION_OPEN_DOCUMENT`) support.
 
 ### Permission IDs
 
@@ -23,7 +23,8 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 
 ### ABI status and error codes
 
-- **Status:** `0` (`Granted`), `1` (`Denied`), `2` (`PermanentlyDenied`), `3` (`Pending`, poll only)
+- **Permission status:** `0` (`Granted`), `1` (`Denied`), `2` (`PermanentlyDenied`), `3` (`Pending`, poll only)
+- **Document poll:** `>= 0` (detached OS `fd`, returned once), `-10` (`Pending`), `-11` (`Cancelled`), `-12` (`DocumentConsumed`)
 - **Errors:** `-1` (`NotInitialized`), `-2` (`InvalidPermission`), `-3` (`InvalidRequestCode`), `-4` (`AlreadyPending`), `-5` (`PlatformError`)
 
 ## Layout
@@ -38,6 +39,7 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 - `native/android_fs_bridge.c` — C11/JNI bridge using `stdatomic.h`
 - `native/CMakeLists.txt` — CMake build script for `libblood_android_fs.so`
 - `tests/permission_flow_test.blood` — host-side permission flow tests
+- `tests/saf_document_test.blood` — host-side SAF document picker and linear `DocumentFd` tests
 - `tests/bench_ffi_test.blood` — host-side 10k-iteration mock and ABI decode benchmarks
 - `workspace.blood` — workspace manifest covering the library and demo package
 - `examples/android-permission-demo/` — minimal `NativeActivity` Android demo (`AndroidManifest.xml`, `build.gradle`, `BloodFsActivity.java`, `native/demo_activity.c`, `src/main.blood`)
@@ -159,8 +161,7 @@ Measured on a physical **moto g85 5G** (Android 16 / API 36, `arm64-v8a`) runnin
 ### Project
 - Verified on one physical device (Android 16 / API 36, `arm64-v8a`); the Android 10–12 (`READ_EXTERNAL_STORAGE`) fallback path has not been tested on physical hardware yet.
 - `examples/android-permission-demo/package.blood` lists `libs: ["android", "log"]` in `ffi.common`, so running native host tests directly on `blood_fs_demo` on Windows fails to link `android.lib` / `log.lib`. Run `blood test tests/` for the host-side core suite and `blood check` for the full workspace.
-- `Permission.SafOpenDocument` is currently only a reserved ID; `ACTION_OPEN_DOCUMENT` picker and file-descriptor handling are not implemented yet.
-- The native slot table holds up to `32` tracked request codes at a time (`BLOOD_FS_MAX_PENDING`).
+- The native slot tables hold up to `32` tracked permission requests and `32` tracked document requests at a time (`BLOOD_FS_MAX_PENDING`).
 
 ### Blood (`v0.0.25`)
 - **Pre-alpha:** Blood is `v0.0.x` with no backwards compatibility guarantee before `1.0`. Syntax, `std`, and compiler behavior may change across releases.
