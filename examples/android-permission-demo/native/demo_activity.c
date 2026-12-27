@@ -16,12 +16,15 @@ extern int32_t blood_last_trap_code(void);
 #include <android/looper.h>
 #include <android/native_activity.h>
 #include <jni.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define LOG_TAG "BloodFsDemo"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static const int32_t DEMO_REQUEST_CODE = 1001;
+static const int32_t DEMO_DOC_REQUEST_CODE = 2001;
 static const int32_t BENCH_ITERATIONS = 10000;
 static AInputQueue *g_input_queue = NULL;
 
@@ -62,8 +65,46 @@ static const char *status_name(int32_t code) {
         case BLOOD_FS_ERR_INVALID_REQUEST_CODE:  return "InvalidRequestCode";
         case BLOOD_FS_ERR_ALREADY_PENDING:       return "AlreadyPending";
         case BLOOD_FS_ERR_PLATFORM:              return "PlatformError";
+        case BLOOD_FS_DOC_PENDING:               return "DocPending";
+        case BLOOD_FS_DOC_CANCELLED:             return "DocCancelled";
+        case BLOOD_FS_DOC_CONSUMED:              return "DocConsumed";
         default:                                 return "Unknown";
     }
+}
+
+static void inspect_and_close_document_fd(int32_t fd) {
+    struct stat st;
+    uint8_t buf[64];
+    ssize_t n;
+    int64_t t0 = monotonic_us();
+    int64_t size = -1;
+
+    if (fstat(fd, &st) == 0) {
+        size = (int64_t)st.st_size;
+    }
+    n = pread(fd, buf, sizeof(buf), 0);
+    if (n < 0) {
+        n = read(fd, buf, sizeof(buf));
+    }
+    int64_t t1 = monotonic_us();
+
+    if (n > 0) {
+        char hex[3 * 16 + 1];
+        ssize_t preview = n < 16 ? n : 16;
+        ssize_t i;
+        for (i = 0; i < preview; i++) {
+            snprintf(hex + (i * 3), 4, "%02x ", buf[i]);
+        }
+        hex[preview * 3] = '\0';
+        LOGI("SAF fd=%d size=%lld bytes read=%zd bytes in %lld us head=[%s]",
+             fd, (long long)size, n, (long long)(t1 - t0), hex);
+    } else {
+        LOGI("SAF fd=%d size=%lld bytes read=%zd in %lld us",
+             fd, (long long)size, n, (long long)(t1 - t0));
+    }
+
+    int32_t close_rc = blood_fs_close_fd(fd);
+    LOGI("SAF close_fd(%d) -> rc=%d", fd, close_rc);
 }
 
 static void run_check_benchmark(void) {
@@ -122,8 +163,11 @@ static int on_input_event(int fd, int events, void *data) {
         if (type == AINPUT_EVENT_TYPE_MOTION) {
             int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
             if (action == AMOTION_EVENT_ACTION_DOWN) {
-                LOGI("touch down: checking/requesting permission");
-                trigger_permission_check_and_request(0);
+                int64_t t0 = monotonic_us();
+                int32_t rc = blood_fs_open_document_picker(DEMO_DOC_REQUEST_CODE);
+                int64_t t1 = monotonic_us();
+                LOGI("touch down: open_document_picker(%d) -> rc=%d in %lld us",
+                     DEMO_DOC_REQUEST_CODE, rc, (long long)(t1 - t0));
                 handled = 1;
             }
         }
@@ -136,6 +180,7 @@ static int on_input_event(int fd, int events, void *data) {
 static void on_input_queue_created(ANativeActivity *activity, AInputQueue *queue) {
     g_input_queue = queue;
     ALooper *looper = ALooper_forThread();
+    LOGI("on_input_queue_created queue=%p looper=%p", (void *)queue, (void *)looper);
     if (looper != NULL) {
         AInputQueue_attachLooper(queue, looper, ALOOPER_POLL_CALLBACK, on_input_event, activity);
     }
@@ -156,6 +201,18 @@ static void on_resume(ANativeActivity *activity) {
         int32_t label = blood_fs_demo_status_label(polled);
         LOGI("on_resume poll_result(%d) -> %s (%d)", DEMO_REQUEST_CODE, status_name(label), polled);
         log_memory("after_resume");
+    }
+
+    int32_t doc = blood_fs_poll_document(DEMO_DOC_REQUEST_CODE);
+    if (doc >= 0) {
+        inspect_and_close_document_fd(doc);
+        int32_t second = blood_fs_poll_document(DEMO_DOC_REQUEST_CODE);
+        LOGI("SAF second poll_document(%d) -> %s (%d)",
+             DEMO_DOC_REQUEST_CODE, status_name(second), second);
+        log_memory("after_saf");
+    } else if (doc != BLOOD_FS_ERR_INVALID_REQUEST_CODE && doc != BLOOD_FS_DOC_CONSUMED) {
+        LOGI("on_resume poll_document(%d) -> %s (%d)",
+             DEMO_DOC_REQUEST_CODE, status_name(doc), doc);
     }
 }
 
@@ -245,6 +302,15 @@ void ANativeActivity_onCreate(
     log_memory("after_init");
     trigger_permission_check_and_request(1);
     log_memory("after_bench");
+
+    /* Launch SAF picker directly when permission is already granted so the flow is easy to test. */
+    if (blood_fs_check_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES) == BLOOD_FS_STATUS_GRANTED) {
+        int64_t s0 = monotonic_us();
+        int32_t saf_rc = blood_fs_open_document_picker(DEMO_DOC_REQUEST_CODE);
+        int64_t s1 = monotonic_us();
+        LOGI("startup open_document_picker(%d) -> rc=%d in %lld us",
+             DEMO_DOC_REQUEST_CODE, saf_rc, (long long)(s1 - s0));
+    }
 }
 
 void blood_fs_demo_log(int32_t code) {
