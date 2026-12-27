@@ -1,0 +1,220 @@
+namespace blood_android_fs
+
+/// Scripted behavior for a single permission under AndroidFs.Mock.
+pub struct MockRule {
+    pub permission: Permission
+    pub initial_status: PermissionStatus
+    /// Outcomes returned for consecutive request_permission calls.
+    /// After the list is exhausted, the last outcome is repeated.
+    pub responses: Vec<PermissionStatus>
+    /// Number of poll_result calls that return Pending before completing.
+    pub polls_until_ready: u64 = 0
+}
+
+/// Builds a mock rule that starts with the given status and never changes.
+pub fn MockRule.constant(permission: Permission, status: PermissionStatus) -> MockRule {
+    MockRule {
+        permission,
+        initial_status: status,
+        responses: [],
+        polls_until_ready: 0,
+    }
+}
+
+/// Builds a mock rule with scripted responses and an optional pending poll count.
+pub fn MockRule.scripted(
+    permission: Permission,
+    initial_status: PermissionStatus,
+    move responses: Vec<PermissionStatus>,
+    polls_until_ready: u64,
+) -> MockRule {
+    MockRule {
+        permission,
+        initial_status,
+        responses,
+        polls_until_ready,
+    }
+}
+
+/// Configuration passed to AndroidFs.Mock.
+pub struct MockConfig {
+    pub rules: Vec<MockRule>
+    pub initialized: bool = true
+}
+
+/// Creates a default initialized mock configuration with no rules.
+pub fn MockConfig.new(move rules: Vec<MockRule>) -> MockConfig {
+    MockConfig {
+        rules,
+        initialized: true,
+    }
+}
+
+/// Creates an uninitialized mock configuration to simulate missing bridge init.
+pub fn MockConfig.uninitialized() -> MockConfig {
+    MockConfig {
+        rules: [],
+        initialized: false,
+    }
+}
+
+@derive(Copy, Eq)
+priv struct StatusEntry {
+    permission: Permission
+    status: PermissionStatus
+}
+
+@derive(Copy, Eq)
+priv struct RequestCounter {
+    permission: Permission
+    count: u64
+}
+
+@derive(Copy, Eq)
+priv struct PendingEntry {
+    request_code: i32
+    permission: Permission
+    remaining_polls: u64
+    outcome: PermissionStatus
+    completed: bool
+}
+
+priv struct MockState {
+    initialized: bool
+    rules: Vec<MockRule>
+    statuses: Vec<StatusEntry>
+    counters: Vec<RequestCounter>
+    requests: Vec<PendingEntry>
+}
+
+priv fn find_status(statuses: Vec<StatusEntry>, permission: Permission) -> PermissionStatus {
+    for entry in statuses {
+        if entry.permission == permission {
+            return entry.status
+        }
+    }
+    .Denied
+}
+
+priv fn set_status(mut statuses: Vec<StatusEntry>, permission: Permission, status: PermissionStatus) {
+    for i in 0..statuses.len() {
+        if statuses[i].permission == permission {
+            statuses[i].status = status
+            return
+        }
+    }
+    statuses.push(StatusEntry { permission, status })
+}
+
+priv fn next_response(mut state: MockState, permission: Permission) -> (PermissionStatus, u64) {
+    let idx: u64 = 0
+    let found = false
+    for i in 0..state.counters.len() {
+        if state.counters[i].permission == permission {
+            idx = state.counters[i].count
+            state.counters[i].count += 1
+            found = true
+            break
+        }
+    }
+    if !found {
+        state.counters.push(RequestCounter { permission, count: 1 })
+    }
+
+    for rule in state.rules {
+        if rule.permission == permission {
+            let n = rule.responses.len()
+            if n == 0 {
+                return (rule.initial_status, rule.polls_until_ready)
+            }
+            let pick = if idx < n { idx } else { n - 1 }
+            return (rule.responses[pick], rule.polls_until_ready)
+        }
+    }
+    (.Denied, 0)
+}
+
+priv fn build_mock_state(move config: MockConfig) -> MockState {
+    let statuses: Vec<StatusEntry> = []
+    for rule in config.rules {
+        set_status(mut statuses, rule.permission, rule.initial_status)
+    }
+    MockState {
+        initialized: config.initialized,
+        rules: config.rules,
+        statuses,
+        counters: [],
+        requests: [],
+    }
+}
+
+priv fn make_shared_state(move config: MockConfig) -> std.sync.Shared<std.sync.Mutex<MockState>> {
+    let initial = build_mock_state(move config)
+    std.sync.Shared.new_mutex<MockState>(move initial)
+}
+
+/// In-memory test layer for AndroidFs that runs on any host without Android.
+pub layer AndroidFs.Mock(move config: MockConfig): AndroidFs {
+    let state: std.sync.Shared<std.sync.Mutex<MockState>> = make_shared_state(move config)
+
+    fn check_permission(permission: Permission) -> PermissionStatus fails { FsError } {
+        std.sync.Shared.with_mutex<MockState, PermissionStatus>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            find_status(st.statuses, permission)
+        }
+    }
+
+    fn request_permission(permission: Permission, request_code: i32) fails { FsError } {
+        std.sync.Shared.with_mutex<MockState, ()>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            if request_code <= 0 {
+                fail FsError.new(.InvalidRequestCode, request_code)
+            }
+            for req in st.requests {
+                if req.request_code == request_code && !req.completed {
+                    fail FsError.new(.AlreadyPending, request_code)
+                }
+            }
+            let (outcome, polls_until_ready) = next_response(mut st, permission)
+            st.requests.push(PendingEntry {
+                request_code,
+                permission,
+                remaining_polls: polls_until_ready,
+                outcome,
+                completed: false,
+            })
+        }
+    }
+
+    fn poll_result(request_code: i32) -> PollStatus fails { FsError } {
+        std.sync.Shared.with_mutex<MockState, PollStatus>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            if request_code <= 0 {
+                fail FsError.new(.InvalidRequestCode, request_code)
+            }
+            for i in 0..st.requests.len() {
+                if st.requests[i].request_code == request_code {
+                    if st.requests[i].completed {
+                        return st.requests[i].outcome.to_poll()
+                    }
+                    if st.requests[i].remaining_polls > 0 {
+                        st.requests[i].remaining_polls -= 1
+                        return .Pending
+                    }
+                    let outcome = st.requests[i].outcome
+                    let perm = st.requests[i].permission
+                    st.requests[i].completed = true
+                    set_status(mut st.statuses, perm, outcome)
+                    return outcome.to_poll()
+                }
+            }
+            fail FsError.new(.InvalidRequestCode, request_code)
+        }
+    }
+}

@@ -1,0 +1,145 @@
+namespace blood_android_fs
+
+/// Logical Android file permission identifiers mapped to the C ABI contract.
+@derive(Copy, Eq, Hash, Show)
+pub enum Permission {
+    /// READ_MEDIA_IMAGES on API 33+, falling back to READ_EXTERNAL_STORAGE on API <= 32.
+    ReadMediaImages
+    /// Legacy READ_EXTERNAL_STORAGE permission.
+    ReadExternalStorage
+    /// Legacy WRITE_EXTERNAL_STORAGE permission (API <= 28).
+    WriteExternalStorage
+    /// Storage Access Framework document picker (no broad storage permission).
+    SafOpenDocument
+}
+
+/// Returns the stable C ABI integer ID for a permission.
+pub fn Permission.id(p: Permission) -> i32 {
+    match p {
+        .ReadMediaImages => 1
+        .ReadExternalStorage => 2
+        .WriteExternalStorage => 3
+        .SafOpenDocument => 10
+    }
+}
+
+/// Decodes a C ABI integer ID into a permission.
+pub fn Permission.from_id(id: i32) -> Option<Permission> {
+    match id {
+        1 => .Some(.ReadMediaImages)
+        2 => .Some(.ReadExternalStorage)
+        3 => .Some(.WriteExternalStorage)
+        10 => .Some(.SafOpenDocument)
+        _ => .None
+    }
+}
+
+/// Result of checking a permission synchronously.
+@derive(Copy, Eq, Show)
+pub enum PermissionStatus {
+    Granted
+    Denied
+    PermanentlyDenied
+}
+
+/// Returns the stable C ABI integer code for a permission status.
+pub fn PermissionStatus.code(s: PermissionStatus) -> i32 {
+    match s {
+        .Granted => 0
+        .Denied => 1
+        .PermanentlyDenied => 2
+    }
+}
+
+/// Returns true when the permission is currently granted.
+pub fn PermissionStatus.is_granted(s: PermissionStatus) -> bool {
+    match s {
+        .Granted => true
+        .Denied => false
+        .PermanentlyDenied => false
+    }
+}
+
+/// Result of polling an asynchronous permission request.
+@derive(Copy, Eq, Show)
+pub enum PollStatus {
+    Granted
+    Denied
+    PermanentlyDenied
+    Pending
+}
+
+/// Returns the stable C ABI integer code for a poll status.
+pub fn PollStatus.code(s: PollStatus) -> i32 {
+    match s {
+        .Granted => 0
+        .Denied => 1
+        .PermanentlyDenied => 2
+        .Pending => 3
+    }
+}
+
+/// Returns true when the request has reached a final state.
+pub fn PollStatus.is_terminal(s: PollStatus) -> bool {
+    match s {
+        .Pending => false
+        .Granted => true
+        .Denied => true
+        .PermanentlyDenied => true
+    }
+}
+
+/// Converts a final permission status into a poll status.
+pub fn PermissionStatus.to_poll(s: PermissionStatus) -> PollStatus {
+    match s {
+        .Granted => .Granted
+        .Denied => .Denied
+        .PermanentlyDenied => .PermanentlyDenied
+    }
+}
+
+/// Categories of errors returned by AndroidFs operations.
+@derive(Copy, Eq, Show)
+pub enum FsErrorKind {
+    NotInitialized
+    InvalidPermission
+    InvalidRequestCode
+    AlreadyPending
+    PlatformError
+    UnknownCode
+}
+
+/// Error value returned by AndroidFs operations.
+@derive(Copy, Eq, Show)
+pub struct FsError {
+    pub kind: FsErrorKind
+    pub code: i32
+}
+
+/// Constructs an FsError with a specific kind and raw ABI code.
+pub fn FsError.new(kind: FsErrorKind, code: i32) -> FsError {
+    FsError { kind, code }
+}
+
+/// Translates a check_permission C ABI return value into PermissionStatus.
+pub fn status_from_abi(code: i32) -> PermissionStatus fails { FsError } {
+    match code {
+        0 => .Granted
+        1 => .Denied
+        2 => .PermanentlyDenied
+        -1 => fail FsError.new(.NotInitialized, code)
+        _ => fail FsError.new(.UnknownCode, code)
+    }
+}
+
+/// Translates a poll_result C ABI return value into PollStatus.
+pub fn poll_from_abi(code: i32) -> PollStatus fails { FsError } {
+    match code {
+        0 => .Granted
+        1 => .Denied
+        2 => .PermanentlyDenied
+        3 => .Pending
+        -1 => fail FsError.new(.NotInitialized, code)
+        _ => fail FsError.new(.UnknownCode, code)
+    }
+}

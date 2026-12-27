@@ -1,0 +1,29 @@
+namespace blood_android_fs
+
+/// Effect service abstracting Android runtime file permission operations.
+/// Tests provide AndroidFs.Mock; Android hosts will provide the native JNI layer.
+pub service AndroidFs {
+    fn check_permission(permission: Permission) -> PermissionStatus fails { FsError }
+    fn request_permission(permission: Permission, request_code: i32) fails { FsError }
+    fn poll_result(request_code: i32) -> PollStatus fails { FsError }
+}
+
+/// Checks the current status of a permission.
+pub fn check(permission: Permission) -> PermissionStatus needs { AndroidFs } fails { FsError } {
+    AndroidFs.check_permission(permission)?
+}
+
+/// Starts an asynchronous permission request with the given request code.
+pub fn request(permission: Permission, request_code: i32) needs { AndroidFs } fails { FsError } {
+    AndroidFs.request_permission(permission, request_code)?
+}
+
+/// Polls the result of a previously issued permission request.
+pub fn poll(request_code: i32) -> PollStatus needs { AndroidFs } fails { FsError } {
+    AndroidFs.poll_result(request_code)?
+}
+
+/// Returns true when the given permission is currently granted.
+pub fn has_permission(permission: Permission) -> bool needs { AndroidFs } fails { FsError } {
+    check(permission)?.is_granted()
+}
