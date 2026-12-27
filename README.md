@@ -93,14 +93,22 @@ And a native callback invoked from `onRequestPermissionsResult`:
 
 ```sh
 blood check
-blood test
+blood test tests/
 ```
 
-No Android SDK, NDK, emulator, or device is required to run `blood check` and `blood test`.
+No Android SDK, NDK, emulator, or device is required to run `blood check` and the core `tests/` suite.
 
-## Building the Android C shim
+## Building the Android `cdylib`
 
-Build `libblood_android_fs.so` for `arm64-v8a` with the NDK:
+With `ANDROID_NDK_HOME` set and `BLOOD_CC` unset (so Blood selects the NDK `clang` automatically instead of the host MSVC `clang.exe`):
+
+```sh
+blood build blood_fs_demo.main --emit cdylib --target android-arm64 -o build/libblood_fs_demo.so
+```
+
+This links the Blood runtime, `native/android_fs_bridge.c`, and `examples/android-permission-demo/native/demo_activity.c` into one `arm64-v8a` shared library exporting `ANativeActivity_onCreate`, `JNI_OnLoad`, and the Blood `@export` functions.
+
+To build only the standalone C/JNI shim without the Blood runtime:
 
 ```sh
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/<host-tag>/bin/aarch64-linux-android28-clang" \
@@ -119,28 +127,30 @@ Measured on a physical **moto g85 5G** (Android 16 / API 36, `arm64-v8a`) runnin
 
 | Artifact | Unstripped | Stripped |
 | :--- | ---: | ---: |
-| `libblood_android_fs.so` (C/JNI shim) | 14,032 B | 10,984 B |
-| `libblood_fs_demo.so` (shim + demo host + benchmark) | 20,008 B | 15,744 B |
-| `blood_fs_demo.apk` (signed debug APK) | — | 41,442 B |
+| `libblood_android_fs.so` (standalone C/JNI shim) | 14,032 B | 10,984 B |
+| `libblood_fs_demo.so` (C-only shim + demo host) | 20,008 B | 15,744 B |
+| `blood_fs_demo.apk` (C-only signed debug APK) | — | 41,442 B |
+| `libblood_fs_demo.so` (full Blood runtime + C/JNI shim + demo host) | 93,000 B | 92,992 B |
+| `blood_fs_demo.apk` (full Blood runtime signed debug APK) | — | 119,266 B |
 
 ### Latency and cold start
 
-| Metric | Denied (first run) | Granted (warm permission) |
-| :--- | ---: | ---: |
-| `blood_fs_init` (global ref + `jmethodID` cache) | 13 µs | 15 µs |
-| First `check_permission` (cold) | 1,484 µs (includes `SharedPreferences` read) | 752 µs |
-| 10,000 × `check_permission` (C ↔ JNI ↔ Java) | 18,134 µs total (1.813 µs avg) | 9,931 µs total (0.993 µs avg) |
-| `request_permission` dispatch (`runOnUiThread` + system dialog) | 11,262 µs | — (already granted) |
-| Cold start (`am start -W`) | 561 ms (`WaitTime`: 569 ms, to `GrantPermissionsActivity`) | 208 ms (`WaitTime`: 211 ms, to `BloodFsActivity`) |
+| Metric | C-only (Denied, 1st run) | C-only (Granted) | Blood + C/JNI (Granted) |
+| :--- | ---: | ---: | ---: |
+| `blood_fs_init` (global ref + `jmethodID` cache) | 13 µs | 15 µs | 14 µs |
+| First `check_permission` (cold) | 1,484 µs | 752 µs | 399 µs |
+| 10,000 × `check_permission` | 18,134 µs (1.813 µs/call) | 9,931 µs (0.993 µs/call) | 8,786 µs (0.879 µs/call, `trap=0`) |
+| `request_permission` dispatch | 11,262 µs | — | — |
+| Cold start (`am start -W`) | 561 ms (`WaitTime`: 569 ms) | 208 ms (`WaitTime`: 211 ms) | 255 ms (`WaitTime`: 261 ms) |
 
 ### Memory (`/proc/self/status`)
 
-| Point | Denied (first run) `VmRSS` / `VmHWM` | Granted `VmRSS` / `VmHWM` |
-| :--- | ---: | ---: |
-| Before `blood_fs_init` | 90,672 kB / 90,692 kB | 88,984 kB / 89,004 kB |
-| After `blood_fs_init` | 90,672 kB / 90,692 kB | 88,984 kB / 89,004 kB |
-| After 10k benchmark (+ request on first run) | 93,116 kB / 93,116 kB | 89,504 kB / 89,504 kB |
-| On `onResume` (`poll_result` = `Pending`) | 93,116 kB / 93,116 kB | — |
+| Point | C-only (Denied) | C-only (Granted) | Blood + C/JNI (Granted) |
+| :--- | ---: | ---: | ---: |
+| Before `blood_fs_init` | 90,672 / 90,692 kB | 88,984 / 89,004 kB | 85,064 / 85,076 kB |
+| After `blood_fs_init` | 90,672 / 90,692 kB | 88,984 / 89,004 kB | 85,064 / 85,076 kB |
+| After 10k benchmark | 93,116 / 93,116 kB | 89,504 / 89,504 kB | 87,896 / 87,896 kB |
+| On `onResume` (`Pending`) | 93,116 / 93,116 kB | — | — |
 
 *(Note: Android's Zygote/ART baseline dominates the process RSS. The shim itself adds 0 kB on init.)*
 
@@ -148,7 +158,7 @@ Measured on a physical **moto g85 5G** (Android 16 / API 36, `arm64-v8a`) runnin
 
 ### Project
 - Verified on one physical device (Android 16 / API 36, `arm64-v8a`); the Android 10–12 (`READ_EXTERNAL_STORAGE`) fallback path has not been tested on physical hardware yet.
-- The demo APK currently drives the C/JNI shim directly from `demo_activity.c`; linking the Blood `src/main.blood` runtime into the Android `cdylib` (`blood build --emit cdylib --target android-arm64`) is not yet wired into the APK build script.
+- `examples/android-permission-demo/package.blood` lists `libs: ["android", "log"]` in `ffi.common`, so running native host tests directly on `blood_fs_demo` on Windows fails to link `android.lib` / `log.lib`. Run `blood test tests/` for the host-side core suite and `blood check` for the full workspace.
 - `Permission.SafOpenDocument` is currently only a reserved ID; `ACTION_OPEN_DOCUMENT` picker and file-descriptor handling are not implemented yet.
 - The native slot table holds up to `32` tracked request codes at a time (`BLOOD_FS_MAX_PENDING`).
 

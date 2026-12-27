@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Full Blood runtime `android-arm64` `cdylib` integration in `examples/android-permission-demo/` (`ANativeActivity_onCreate`, `JNI_OnLoad` with `RegisterNatives`, and Blood `@export` calls inside `libblood_fs_demo.so`, verified on moto g85 5G / Android 16).
 - Host-side benchmark tests (`tests/bench_ffi_test.blood`) for 10,000 mock `check_permission` and ABI decode iterations.
 - On-device benchmark instrumentation (`CLOCK_MONOTONIC`, 10k `check_permission` loop, and `/proc/self/status` `VmRSS`/`VmHWM` logging) in `examples/android-permission-demo/native/demo_activity.c`.
 - Measured Android 16 (API 36, moto g85 5G) binary size, JNI latency, cold start, and memory numbers in `README.md`.
