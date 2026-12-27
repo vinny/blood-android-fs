@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- MIME type filtering for SAF document picker (`blood_fs_open_document_picker_mime`, `open_document_picker_mime`, `open_document_picker_for`, and `MimeFilter` presets) plus `document_size` (`fstat`) and `document_read_at` (`pread`) helpers on linear `DocumentFd`.
 - Storage Access Framework (`ACTION_OPEN_DOCUMENT`) support across the C/JNI bridge (`blood_fs_open_document_picker`, `blood_fs_poll_document`, `blood_fs_on_document_result`, `blood_fs_close_fd`), Blood API (`linear struct DocumentFd`, `linear enum DocumentPoll`, `open_document_picker`, `poll_document`, `close_document`, `close_document_quiet`), mock layer, and `BloodFsActivity.java`.
 - Host-side SAF tests (`tests/saf_document_test.blood`) covering ABI decoding, pending/ready/closed flow, single-owner `DocumentConsumed`, cancellation, duplicate pending rejection, and double-close rejection.
 - Full Blood runtime `android-arm64` `cdylib` integration in `examples/android-permission-demo/` (`ANativeActivity_onCreate`, `JNI_OnLoad` with `RegisterNatives`, and Blood `@export` calls inside `libblood_fs_demo.so`, verified on moto g85 5G / Android 16).

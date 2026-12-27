@@ -6,7 +6,8 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 
 ## What it does
 
-- Abstracts Android storage permission checks, permission requests, and SAF document picking (`ACTION_OPEN_DOCUMENT`) behind the `AndroidFs` effect service (`check`, `request`, `poll`, `has_permission`, `open_document_picker`, `poll_document`, `close_document`).
+- Abstracts Android storage permission checks, permission requests, and SAF document picking (`ACTION_OPEN_DOCUMENT`) behind the `AndroidFs` effect service (`check`, `request`, `poll`, `has_permission`, `open_document_picker`, `open_document_picker_mime`, `open_document_picker_for`, `poll_document`, `document_size`, `document_read_at`, `close_document`).
+- Supports MIME type filtering (`MimeFilter` presets or custom MIME strings) and safe positioned reads (`pread`) plus file size queries (`fstat`) on open documents.
 - Returns picked documents as a `linear struct DocumentFd` so the Blood compiler enforces closing every descriptor once.
 - Maps permission IDs and status codes across a small, stable `int32_t` C ABI (`Permission`, `PermissionStatus`, `PollStatus`, `DocumentPoll`, `FsError`).
 - Provides `AndroidFs.Mock` for running full permission and SAF document flow tests on a PC without an emulator or Android device.
