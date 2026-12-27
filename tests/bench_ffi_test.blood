@@ -1,0 +1,34 @@
+namespace blood_android_fs
+
+priv const BENCH_ITERATIONS: u64 = 10_000
+
+test "benchmark 10k mock check_permission calls" {
+    let config = MockConfig.new([
+        MockRule.constant(.ReadMediaImages, .Granted),
+    ])
+    provide { AndroidFs.Mock(move config) } {
+        let start_ns = std.perf.now_ns()
+        let granted_count: u64 = 0
+        for _ in 0..BENCH_ITERATIONS {
+            if check(.ReadMediaImages)?.is_granted() {
+                granted_count += 1
+            }
+        }
+        let elapsed_ns = std.perf.now_ns() - start_ns
+        assert granted_count == BENCH_ITERATIONS
+        assert elapsed_ns > 0
+    }
+}
+
+test "benchmark 10k abi decode calls" {
+    let start_ns = std.perf.now_ns()
+    let total: u64 = 0
+    for i in 0..BENCH_ITERATIONS {
+        let code: i32 = (i % 3).to_i32()
+        let st = status_from_abi(code)?
+        total += st.code().to_u64()
+    }
+    let elapsed_ns = std.perf.now_ns() - start_ns
+    assert total > 0
+    assert elapsed_ns > 0
+}
