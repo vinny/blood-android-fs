@@ -1,5 +1,16 @@
 namespace blood_fs_demo
 
+/// Minimal link anchor ensuring demo_activity.c is retained in the cdylib.
+extern service DemoHost {
+    fn log(code: i32) = "blood_fs_demo_log"
+}
+
+/// Logs a status code via the demo C host (Android logcat or stderr on PC).
+@export("blood_fs_demo_emit_log")
+pub fn emit_log(code: i32) needs { DemoHost } {
+    DemoHost.log(code)
+}
+
 /// Returns a short label for a C ABI permission status code.
 @export("blood_fs_demo_status_label")
 pub fn status_code_id(code: i32) -> i32 {

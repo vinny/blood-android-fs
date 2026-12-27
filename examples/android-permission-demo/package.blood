@@ -14,6 +14,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "blood_fs_demo_log",
+            "blood_fs_demo_emit_log",
             "blood_fs_demo_status_label",
             "blood_fs_demo_should_request",
         ]
@@ -21,6 +22,7 @@ Package {
             c_sources: ["native/demo_activity.c"]
             include_dirs: ["native"]
             c_flags: ["-std=c11"]
+            libs: ["android", "log"]
         }
     }
 }

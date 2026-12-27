@@ -5,11 +5,17 @@
 #include <string.h>
 #include <time.h>
 
+/* Blood @export functions compiled into this same cdylib. */
+extern int32_t blood_fs_demo_status_label(int32_t code);
+extern int32_t blood_fs_demo_should_request(int32_t status_code);
+extern int32_t blood_last_trap_code(void);
+
 #ifdef __ANDROID__
 #include <android/input.h>
 #include <android/log.h>
 #include <android/looper.h>
 #include <android/native_activity.h>
+#include <jni.h>
 
 #define LOG_TAG "BloodFsDemo"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -66,28 +72,33 @@ static void run_check_benchmark(void) {
     int32_t i;
 
     for (i = 0; i < BENCH_ITERATIONS; i++) {
-        if (blood_fs_check_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES) == BLOOD_FS_STATUS_GRANTED) {
+        int32_t st = blood_fs_check_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES);
+        if (blood_fs_demo_status_label(st) == BLOOD_FS_STATUS_GRANTED) {
             granted++;
         }
     }
     int64_t t1 = monotonic_us();
     int64_t total_us = t1 - t0;
     double avg_us = (double)total_us / (double)BENCH_ITERATIONS;
-    LOGI("BENCH check_permission x%d total=%lld us avg=%.3f us granted=%d",
-         BENCH_ITERATIONS, (long long)total_us, avg_us, granted);
+    LOGI("BENCH blood+jni check_permission x%d total=%lld us avg=%.3f us granted=%d trap=%d",
+         BENCH_ITERATIONS, (long long)total_us, avg_us, granted, blood_last_trap_code());
 }
 
 static void trigger_permission_check_and_request(int run_bench) {
     int64_t t0 = monotonic_us();
     int32_t status = blood_fs_check_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES);
+    int32_t label = blood_fs_demo_status_label(status);
+    int32_t should_req = blood_fs_demo_should_request(status);
     int64_t t1 = monotonic_us();
-    LOGI("check_permission -> %s (%d) in %lld us", status_name(status), status, (long long)(t1 - t0));
+
+    LOGI("check_permission -> %s (raw=%d blood_label=%d should_request=%d trap=%d) in %lld us",
+         status_name(label), status, label, should_req, blood_last_trap_code(), (long long)(t1 - t0));
 
     if (run_bench) {
         run_check_benchmark();
     }
 
-    if (status == BLOOD_FS_STATUS_DENIED) {
+    if (should_req != 0) {
         int64_t r0 = monotonic_us();
         int32_t rc = blood_fs_request_permission(BLOOD_FS_PERM_READ_MEDIA_IMAGES, DEMO_REQUEST_CODE);
         int64_t r1 = monotonic_us();
@@ -142,7 +153,8 @@ static void on_resume(ANativeActivity *activity) {
     (void)activity;
     int32_t polled = blood_fs_poll_result(DEMO_REQUEST_CODE);
     if (polled != BLOOD_FS_ERR_INVALID_REQUEST_CODE) {
-        LOGI("on_resume poll_result(%d) -> %s (%d)", DEMO_REQUEST_CODE, status_name(polled), polled);
+        int32_t label = blood_fs_demo_status_label(polled);
+        LOGI("on_resume poll_result(%d) -> %s (%d)", DEMO_REQUEST_CODE, status_name(label), polled);
         log_memory("after_resume");
     }
 }
@@ -153,6 +165,42 @@ static void on_destroy(ANativeActivity *activity) {
     LOGI("bridge shut down");
 }
 
+static void native_on_permission_result(
+    JNIEnv *env,
+    jclass clazz,
+    jint request_code,
+    jint status_code
+) {
+    (void)env;
+    (void)clazz;
+    blood_fs_on_permission_result((int32_t)request_code, (int32_t)status_code);
+}
+
+static const JNINativeMethod g_jni_methods[] = {
+    { "nativeOnPermissionResult", "(II)V", (void *)native_on_permission_result },
+};
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    JNIEnv *env = NULL;
+    jclass cls;
+    (void)reserved;
+
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK || env == NULL) {
+        return JNI_ERR;
+    }
+    cls = (*env)->FindClass(env, "com/vinny/bloodfs/BloodFsActivity");
+    if (cls == NULL) {
+        return JNI_ERR;
+    }
+    if ((*env)->RegisterNatives(env, cls, g_jni_methods, 1) != JNI_OK) {
+        (*env)->DeleteLocalRef(env, cls);
+        return JNI_ERR;
+    }
+    (*env)->DeleteLocalRef(env, cls);
+    return JNI_VERSION_1_6;
+}
+
+__attribute__((visibility("default")))
 void ANativeActivity_onCreate(
     ANativeActivity *activity,
     void *saved_state,
