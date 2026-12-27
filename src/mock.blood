@@ -60,10 +60,17 @@ pub fn MockDocumentRule.scripted(
     }
 }
 
+/// Scripted file contents associated with a mock fd.
+pub struct MockDocumentContent {
+    pub fd: i32
+    pub data: Vec<u8>
+}
+
 /// Configuration passed to AndroidFs.Mock.
 pub struct MockConfig {
     pub rules: Vec<MockRule>
     pub document_rule: MockDocumentRule = MockDocumentRule { outcomes: [], polls_until_ready: 0 }
+    pub document_contents: Vec<MockDocumentContent> = []
     pub initialized: bool = true
 }
 
@@ -72,6 +79,7 @@ pub fn MockConfig.new(move rules: Vec<MockRule>) -> MockConfig {
     MockConfig {
         rules,
         document_rule: MockDocumentRule { outcomes: [], polls_until_ready: 0 },
+        document_contents: [],
         initialized: true,
     }
 }
@@ -84,6 +92,21 @@ pub fn MockConfig.with_documents(
     MockConfig {
         rules,
         document_rule,
+        document_contents: [],
+        initialized: true,
+    }
+}
+
+/// Creates an initialized mock configuration with document rules and file bytes.
+pub fn MockConfig.with_document_contents(
+    move rules: Vec<MockRule>,
+    move document_rule: MockDocumentRule,
+    move document_contents: Vec<MockDocumentContent>,
+) -> MockConfig {
+    MockConfig {
+        rules,
+        document_rule,
+        document_contents,
         initialized: true,
     }
 }
@@ -93,6 +116,7 @@ pub fn MockConfig.uninitialized() -> MockConfig {
     MockConfig {
         rules: [],
         document_rule: MockDocumentRule { outcomes: [], polls_until_ready: 0 },
+        document_contents: [],
         initialized: false,
     }
 }
@@ -136,6 +160,7 @@ priv struct MockState {
     counters: Vec<RequestCounter>
     requests: Vec<PendingEntry>
     doc_requests: Vec<PendingDocEntry>
+    document_contents: Vec<MockDocumentContent>
     closed_fds: Vec<i32>
 }
 
@@ -211,6 +236,7 @@ priv fn build_mock_state(move config: MockConfig) -> MockState {
         counters: [],
         requests: [],
         doc_requests: [],
+        document_contents: config.document_contents,
         closed_fds: [],
     }
 }
@@ -309,6 +335,31 @@ pub layer AndroidFs.Mock(move config: MockConfig): AndroidFs {
         }
     }
 
+    fn open_document_picker_mime(request_code: i32, mime_type: str) fails { FsError } {
+        let _ = mime_type
+        std.sync.Shared.with_mutex<MockState, ()>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            if request_code <= 0 {
+                fail FsError.new(.InvalidRequestCode, request_code)
+            }
+            for req in st.doc_requests {
+                if req.request_code == request_code && !req.completed {
+                    fail FsError.new(.AlreadyPending, request_code)
+                }
+            }
+            let (outcome, polls_until_ready) = next_document_outcome(mut st)
+            st.doc_requests.push(PendingDocEntry {
+                request_code,
+                remaining_polls: polls_until_ready,
+                outcome,
+                completed: false,
+                consumed: false,
+            })
+        }
+    }
+
     fn poll_document(request_code: i32) -> DocumentPoll fails { FsError } {
         let code: i32 = std.sync.Shared.with_mutex<MockState, i32>(state) { mut st =>
             if !st.initialized {
@@ -339,6 +390,55 @@ pub layer AndroidFs.Mock(move config: MockConfig): AndroidFs {
             fail FsError.new(.InvalidRequestCode, request_code)
         }
         document_poll_from_abi(code)?
+    }
+
+    fn document_size(fd: DocumentFd) -> u64 fails { FsError } {
+        let raw = fd.raw()
+        std.sync.Shared.with_mutex<MockState, u64>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            for prev in st.closed_fds {
+                if prev == raw {
+                    fail FsError.new(.PlatformError, raw)
+                }
+            }
+            for doc in st.document_contents {
+                if doc.fd == raw {
+                    return doc.data.len()
+                }
+            }
+            fail FsError.new(.PlatformError, raw)
+        }
+    }
+
+    fn document_read_at(fd: DocumentFd, offset: u64, mut buf: [u8]) -> u64 fails { FsError } {
+        let raw = fd.raw()
+        std.sync.Shared.with_mutex<MockState, u64>(state) { mut st =>
+            if !st.initialized {
+                fail FsError.new(.NotInitialized, -1)
+            }
+            for prev in st.closed_fds {
+                if prev == raw {
+                    fail FsError.new(.PlatformError, raw)
+                }
+            }
+            for doc in st.document_contents {
+                if doc.fd == raw {
+                    let len = doc.data.len()
+                    if offset >= len {
+                        return 0
+                    }
+                    let avail = len - offset
+                    let count = if buf.len() < avail { buf.len() } else { avail }
+                    for i in 0..count {
+                        buf[i] = doc.data[offset + i]
+                    }
+                    return count
+                }
+            }
+            fail FsError.new(.PlatformError, raw)
+        }
     }
 
     fn close_document(move fd: DocumentFd) fails { FsError } {

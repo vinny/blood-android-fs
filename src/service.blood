@@ -7,7 +7,10 @@ pub service AndroidFs {
     fn request_permission(permission: Permission, request_code: i32) fails { FsError }
     fn poll_result(request_code: i32) -> PollStatus fails { FsError }
     fn open_document_picker(request_code: i32) fails { FsError }
+    fn open_document_picker_mime(request_code: i32, mime_type: str) fails { FsError }
     fn poll_document(request_code: i32) -> DocumentPoll fails { FsError }
+    fn document_size(fd: DocumentFd) -> u64 fails { FsError }
+    fn document_read_at(fd: DocumentFd, offset: u64, mut buf: [u8]) -> u64 fails { FsError }
     fn close_document(move fd: DocumentFd) fails { FsError }
 }
 
@@ -36,9 +39,29 @@ pub fn open_document_picker(request_code: i32) needs { AndroidFs } fails { FsErr
     AndroidFs.open_document_picker(request_code)?
 }
 
+/// Opens Android's SAF document picker filtered by a MIME type string.
+pub fn open_document_picker_mime(request_code: i32, mime_type: str) needs { AndroidFs } fails { FsError } {
+    AndroidFs.open_document_picker_mime(request_code, mime_type)?
+}
+
+/// Opens Android's SAF document picker filtered by a MimeFilter preset.
+pub fn open_document_picker_for(request_code: i32, filter: MimeFilter) needs { AndroidFs } fails { FsError } {
+    open_document_picker_mime(request_code, filter.as_str())?
+}
+
 /// Polls the result of a previously issued SAF document picker request.
 pub fn poll_document(request_code: i32) -> DocumentPoll needs { AndroidFs } fails { FsError } {
     AndroidFs.poll_document(request_code)?
+}
+
+/// Returns the total byte length of an open DocumentFd.
+pub fn document_size(fd: DocumentFd) -> u64 needs { AndroidFs } fails { FsError } {
+    AndroidFs.document_size(fd)?
+}
+
+/// Reads bytes from an open DocumentFd starting at offset into buf.
+pub fn document_read_at(fd: DocumentFd, offset: u64, mut buf: [u8]) -> u64 needs { AndroidFs } fails { FsError } {
+    AndroidFs.document_read_at(fd, offset, mut buf)?
 }
 
 /// Closes a linear DocumentFd through the active AndroidFs layer.

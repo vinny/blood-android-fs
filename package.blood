@@ -11,7 +11,10 @@ Package {
             "blood_fs_request_permission",
             "blood_fs_poll_result",
             "blood_fs_open_document_picker",
+            "blood_fs_open_document_picker_mime",
             "blood_fs_poll_document",
+            "blood_fs_document_size",
+            "blood_fs_document_read_at",
             "blood_fs_close_fd",
         ]
         common: Link {

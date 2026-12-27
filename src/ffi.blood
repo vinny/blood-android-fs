@@ -9,6 +9,9 @@ extern service NativeFsBridge {
     fn request_permission(permission_id: i32, request_code: i32) -> i32 = "blood_fs_request_permission"
     fn poll_result(request_code: i32) -> i32 = "blood_fs_poll_result"
     fn open_document_picker(request_code: i32) -> i32 = "blood_fs_open_document_picker"
+    fn open_document_picker_mime(request_code: i32, mime_type: std.ffi.CStr) -> i32 = "blood_fs_open_document_picker_mime"
     fn poll_document(request_code: i32) -> i32 = "blood_fs_poll_document"
+    fn document_size(fd: i32) -> i64 = "blood_fs_document_size"
+    fn document_read_at(fd: i32, offset: u64, mut buf: [u8]) -> i64 = "blood_fs_document_read_at"
     fn close_fd(fd: i32) -> i32 = "blood_fs_close_fd"
 }

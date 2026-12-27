@@ -154,6 +154,27 @@ pub linear enum DocumentPoll {
     Ready(DocumentFd)
 }
 
+/// Common MIME filters for ACTION_OPEN_DOCUMENT.
+@derive(Copy, Eq, Show)
+pub enum MimeFilter {
+    Any
+    Image
+    Pdf
+    Epub
+    Text
+}
+
+/// Returns the MIME type string for a MimeFilter variant.
+pub fn MimeFilter.as_str(m: MimeFilter) -> str {
+    match m {
+        .Any => "*/*"
+        .Image => "image/*"
+        .Pdf => "application/pdf"
+        .Epub => "application/epub+zip"
+        .Text => "text/*"
+    }
+}
+
 /// Maps a negative C ABI return code into an FsError.
 pub fn error_from_abi(code: i32) -> FsError {
     match code {

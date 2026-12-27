@@ -40,9 +40,39 @@ pub layer AndroidFs.Live: AndroidFs needs { NativeFsBridge } {
         }
     }
 
+    fn open_document_picker_mime(request_code: i32, mime_type: str) fails { FsError } {
+        let rc = provide { std.mem.Arena } {
+            let c_mime = try {
+                std.ffi.CStr.from_str(mime_type)?
+            } catch {
+                std.Malformed { .. } => fail FsError.new(.InvalidPermission, -2)
+            }
+            NativeFsBridge.open_document_picker_mime(request_code, c_mime)
+        }
+        if rc != 0 {
+            fail error_from_abi(rc)
+        }
+    }
+
     fn poll_document(request_code: i32) -> DocumentPoll fails { FsError } {
         let code = NativeFsBridge.poll_document(request_code)
         document_poll_from_abi(code)?
+    }
+
+    fn document_size(fd: DocumentFd) -> u64 fails { FsError } {
+        let size = NativeFsBridge.document_size(fd.raw())
+        if size < 0 {
+            fail error_from_abi(size.to_i32())
+        }
+        size.to_u64()
+    }
+
+    fn document_read_at(fd: DocumentFd, offset: u64, mut buf: [u8]) -> u64 fails { FsError } {
+        let n = NativeFsBridge.document_read_at(fd.raw(), offset, mut buf)
+        if n < 0 {
+            fail error_from_abi(n.to_i32())
+        }
+        n.to_u64()
     }
 
     fn close_document(move fd: DocumentFd) fails { FsError } {
