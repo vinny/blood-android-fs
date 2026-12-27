@@ -1,0 +1,183 @@
+namespace blood_android_fs
+
+test "permission abi id round trip" {
+    assert Permission.ReadMediaImages.id() == 1
+    assert Permission.ReadExternalStorage.id() == 2
+    assert Permission.WriteExternalStorage.id() == 3
+    assert Permission.SafOpenDocument.id() == 10
+
+    assert Permission.from_id(1) == .Some(.ReadMediaImages)
+    assert Permission.from_id(2) == .Some(.ReadExternalStorage)
+    assert Permission.from_id(3) == .Some(.WriteExternalStorage)
+    assert Permission.from_id(10) == .Some(.SafOpenDocument)
+    assert Permission.from_id(99) == .None
+}
+
+test "abi status and poll decoding" {
+    assert status_from_abi(0)? == .Granted
+    assert status_from_abi(1)? == .Denied
+    assert status_from_abi(2)? == .PermanentlyDenied
+
+    assert poll_from_abi(0)? == .Granted
+    assert poll_from_abi(1)? == .Denied
+    assert poll_from_abi(2)? == .PermanentlyDenied
+    assert poll_from_abi(3)? == .Pending
+
+    let status_err = try {
+        let _ = status_from_abi(-1)?
+        FsErrorKind.UnknownCode
+    } catch {
+        FsError { kind, code: _ } => kind
+    }
+    assert status_err == .NotInitialized
+
+    let poll_err = try {
+        let _ = poll_from_abi(42)?
+        FsErrorKind.NotInitialized
+    } catch {
+        FsError { kind, code: _ } => kind
+    }
+    assert poll_err == .UnknownCode
+}
+
+test "permission already granted" {
+    let config = MockConfig.new([
+        MockRule.constant(.ReadMediaImages, .Granted),
+    ])
+    provide { AndroidFs.Mock(move config) } {
+        let status = check(.ReadMediaImages)?
+        assert status == .Granted
+        assert status.is_granted()
+        assert has_permission(.ReadMediaImages)?
+    }
+}
+
+test "denied first then granted on second request" {
+    let config = MockConfig.new([
+        MockRule.scripted(
+            .ReadMediaImages,
+            .Denied,
+            [.Denied, .Granted],
+            0,
+        ),
+    ])
+    provide { AndroidFs.Mock(move config) } {
+        assert check(.ReadMediaImages)? == .Denied
+        assert !has_permission(.ReadMediaImages)?
+
+        request(.ReadMediaImages, 100)?
+        let first = poll(100)?
+        assert first == .Denied
+        assert first.is_terminal()
+        assert check(.ReadMediaImages)? == .Denied
+
+        request(.ReadMediaImages, 101)?
+        let second = poll(101)?
+        assert second == .Granted
+        assert second.is_terminal()
+        assert check(.ReadMediaImages)? == .Granted
+        assert has_permission(.ReadMediaImages)?
+    }
+}
+
+test "permanently denied stays denied" {
+    let config = MockConfig.new([
+        MockRule.scripted(
+            .ReadExternalStorage,
+            .PermanentlyDenied,
+            [.PermanentlyDenied],
+            0,
+        ),
+    ])
+    provide { AndroidFs.Mock(move config) } {
+        assert check(.ReadExternalStorage)? == .PermanentlyDenied
+        request(.ReadExternalStorage, 200)?
+        let result = poll(200)?
+        assert result == .PermanentlyDenied
+        assert result.is_terminal()
+        assert !has_permission(.ReadExternalStorage)?
+    }
+}
+
+test "pending and concurrent request codes" {
+    let config = MockConfig.new([
+        MockRule.scripted(.ReadMediaImages, .Denied, [.Granted], 2),
+        MockRule.scripted(.WriteExternalStorage, .Denied, [.Denied], 1),
+    ])
+    provide { AndroidFs.Mock(move config) } {
+        request(.ReadMediaImages, 300)?
+        request(.WriteExternalStorage, 301)?
+
+        let dup_err = try {
+            request(.ReadMediaImages, 300)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert dup_err == .AlreadyPending
+
+        let first_a = poll(300)?
+        assert first_a == .Pending
+        assert !first_a.is_terminal()
+
+        assert poll(301)? == .Pending
+        assert poll(300)? == .Pending
+        assert poll(301)? == .Denied
+        assert poll(300)? == .Granted
+
+        assert has_permission(.ReadMediaImages)?
+        assert !has_permission(.WriteExternalStorage)?
+    }
+}
+
+test "uninitialized mock fails with NotInitialized" {
+    let config = MockConfig.uninitialized()
+    provide { AndroidFs.Mock(move config) } {
+        let check_err = try {
+            let _ = check(.ReadMediaImages)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert check_err == .NotInitialized
+
+        let req_err = try {
+            request(.ReadMediaImages, 400)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert req_err == .NotInitialized
+
+        let poll_err = try {
+            let _ = poll(400)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert poll_err == .NotInitialized
+    }
+}
+
+test "invalid request codes are rejected" {
+    let config = MockConfig.new([
+        MockRule.constant(.ReadMediaImages, .Denied),
+    ])
+    provide { AndroidFs.Mock(move config) } {
+        let req_err = try {
+            request(.ReadMediaImages, 0)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert req_err == .InvalidRequestCode
+
+        let poll_err = try {
+            let _ = poll(999)?
+            FsErrorKind.UnknownCode
+        } catch {
+            FsError { kind, code: _ } => kind
+        }
+        assert poll_err == .InvalidRequestCode
+    }
+}
