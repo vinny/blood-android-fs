@@ -54,6 +54,28 @@ static void detach_env_if_needed(int did_attach) {
         (*g_jvm)->DetachCurrentThread(g_jvm);
     }
 }
+
+static void JNICALL blood_fs_on_permission_result_jni(
+    JNIEnv *env,
+    jclass clazz,
+    jint request_code,
+    jint status_code
+) {
+    (void)env;
+    (void)clazz;
+    blood_fs_on_permission_result((int32_t)request_code, (int32_t)status_code);
+}
+
+static void JNICALL blood_fs_on_document_result_jni(
+    JNIEnv *env,
+    jclass clazz,
+    jint request_code,
+    jint fd
+) {
+    (void)env;
+    (void)clazz;
+    blood_fs_on_document_result((int32_t)request_code, (int32_t)fd);
+}
 #endif
 
 static int is_valid_permission_id(int32_t permission_id) {
@@ -174,6 +196,23 @@ int32_t blood_fs_init(void *native_activity_ptr) {
     check_mid = (*env)->GetMethodID(env, cls, "checkPermissionFromNative", "(I)I");
     req_mid = (*env)->GetMethodID(env, cls, "requestPermissionFromNative", "(II)I");
     open_doc_mid = (*env)->GetMethodID(env, cls, "openDocumentPickerFromNative", "(I)I");
+
+    /*
+     * NativeActivity loads the library with dlopen(), which skips JNI_OnLoad on ART.
+     * Register native callback methods explicitly here while we hold cls.
+     */
+    {
+        static const JNINativeMethod methods[] = {
+            { "nativeOnPermissionResult", "(II)V", (void *)blood_fs_on_permission_result_jni },
+            { "nativeOnDocumentResult", "(II)V", (void *)blood_fs_on_document_result_jni },
+        };
+        if ((*env)->RegisterNatives(env, cls, methods, 2) != JNI_OK) {
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env);
+            }
+        }
+    }
+
     (*env)->DeleteLocalRef(env, cls);
 
     if ((*env)->ExceptionCheck(env)) {
