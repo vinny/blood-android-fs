@@ -8,4 +8,7 @@ extern service NativeFsBridge {
     fn check_permission(permission_id: i32) -> i32 = "blood_fs_check_permission"
     fn request_permission(permission_id: i32, request_code: i32) -> i32 = "blood_fs_request_permission"
     fn poll_result(request_code: i32) -> i32 = "blood_fs_poll_result"
+    fn open_document_picker(request_code: i32) -> i32 = "blood_fs_open_document_picker"
+    fn poll_document(request_code: i32) -> i32 = "blood_fs_poll_document"
+    fn close_fd(fd: i32) -> i32 = "blood_fs_close_fd"
 }

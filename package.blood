@@ -10,6 +10,9 @@ Package {
             "blood_fs_check_permission",
             "blood_fs_request_permission",
             "blood_fs_poll_result",
+            "blood_fs_open_document_picker",
+            "blood_fs_poll_document",
+            "blood_fs_close_fd",
         ]
         common: Link {
             c_sources: ["native/android_fs_bridge.c"]

@@ -32,4 +32,24 @@ pub layer AndroidFs.Live: AndroidFs needs { NativeFsBridge } {
         let code = NativeFsBridge.poll_result(request_code)
         poll_from_abi(code)?
     }
+
+    fn open_document_picker(request_code: i32) fails { FsError } {
+        let rc = NativeFsBridge.open_document_picker(request_code)
+        if rc != 0 {
+            fail error_from_abi(rc)
+        }
+    }
+
+    fn poll_document(request_code: i32) -> DocumentPoll fails { FsError } {
+        let code = NativeFsBridge.poll_document(request_code)
+        document_poll_from_abi(code)?
+    }
+
+    fn close_document(move fd: DocumentFd) fails { FsError } {
+        let raw = DocumentFd.into_raw(move fd)
+        let rc = NativeFsBridge.close_fd(raw)
+        if rc != 0 {
+            fail error_from_abi(rc)
+        }
+    }
 }

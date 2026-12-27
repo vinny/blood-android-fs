@@ -106,6 +106,7 @@ pub enum FsErrorKind {
     InvalidRequestCode
     AlreadyPending
     PlatformError
+    DocumentConsumed
     UnknownCode
 }
 
@@ -121,6 +122,38 @@ pub fn FsError.new(kind: FsErrorKind, code: i32) -> FsError {
     FsError { kind, code }
 }
 
+/// Linear handle owning an Android SAF document file descriptor.
+/// Must be consumed once via close_document or DocumentFd.into_raw.
+pub linear struct DocumentFd {
+    priv raw: i32
+}
+
+/// Wraps a non-negative raw descriptor into a linear DocumentFd.
+pub fn DocumentFd.from_raw(raw: i32) -> DocumentFd fails { FsError } {
+    if raw < 0 {
+        fail FsError.new(.PlatformError, raw)
+    }
+    DocumentFd { raw }
+}
+
+/// Borrows the underlying raw descriptor number without consuming ownership.
+pub fn DocumentFd.raw(fd: DocumentFd) -> i32 {
+    fd.raw
+}
+
+/// Consumes the linear handle and returns the raw descriptor number.
+pub fn DocumentFd.into_raw(move fd: DocumentFd) -> i32 {
+    let DocumentFd { raw } = fd
+    raw
+}
+
+/// Result of polling an asynchronous SAF document picker request.
+pub linear enum DocumentPoll {
+    Pending
+    Cancelled
+    Ready(DocumentFd)
+}
+
 /// Maps a negative C ABI return code into an FsError.
 pub fn error_from_abi(code: i32) -> FsError {
     match code {
@@ -129,6 +162,7 @@ pub fn error_from_abi(code: i32) -> FsError {
         -3 => FsError.new(.InvalidRequestCode, code)
         -4 => FsError.new(.AlreadyPending, code)
         -5 => FsError.new(.PlatformError, code)
+        -12 => FsError.new(.DocumentConsumed, code)
         _ => FsError.new(.UnknownCode, code)
     }
 }
@@ -150,6 +184,18 @@ pub fn poll_from_abi(code: i32) -> PollStatus fails { FsError } {
         1 => .Denied
         2 => .PermanentlyDenied
         3 => .Pending
+        _ => fail error_from_abi(code)
+    }
+}
+
+/// Translates a poll_document C ABI return value into a linear DocumentPoll.
+pub fn document_poll_from_abi(code: i32) -> DocumentPoll fails { FsError } {
+    if code >= 0 {
+        return .Ready(DocumentFd.from_raw(code)?)
+    }
+    match code {
+        -10 => .Pending
+        -11 => .Cancelled
         _ => fail error_from_abi(code)
     }
 }
