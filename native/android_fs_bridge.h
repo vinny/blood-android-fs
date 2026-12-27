@@ -26,7 +26,12 @@ extern "C" {
 #define BLOOD_FS_ERR_ALREADY_PENDING        -4
 #define BLOOD_FS_ERR_PLATFORM               -5
 
-/* Maximum number of tracked permission requests at a time. */
+/* SAF document poll codes (non-negative return values are OS file descriptors). */
+#define BLOOD_FS_DOC_PENDING               -10
+#define BLOOD_FS_DOC_CANCELLED             -11
+#define BLOOD_FS_DOC_CONSUMED              -12
+
+/* Maximum number of tracked permission and document requests per table. */
 #define BLOOD_FS_MAX_PENDING                32
 
 /*
@@ -66,6 +71,33 @@ int32_t blood_fs_poll_result(int32_t request_code);
  * Thread-safe; safe to call from the UI thread while Blood polls elsewhere.
  */
 void blood_fs_on_permission_result(int32_t request_code, int32_t status_code);
+
+/*
+ * Opens Android's Storage Access Framework document picker (ACTION_OPEN_DOCUMENT).
+ * Returns 0 if dispatched, or a negative BLOOD_FS_ERR_* code on failure.
+ */
+int32_t blood_fs_open_document_picker(int32_t request_code);
+
+/*
+ * Polls a previously issued SAF document picker request.
+ * Returns a detached OS file descriptor (>= 0) once and transfers ownership
+ * to the caller. Subsequent polls return BLOOD_FS_DOC_CONSUMED (-12).
+ * Returns BLOOD_FS_DOC_PENDING (-10), BLOOD_FS_DOC_CANCELLED (-11), or a
+ * negative BLOOD_FS_ERR_* code otherwise.
+ */
+int32_t blood_fs_poll_document(int32_t request_code);
+
+/*
+ * Records a SAF document picker result (fd >= 0 on success, < 0 if cancelled).
+ * Thread-safe; called from the Activity's onActivityResult callback.
+ */
+void blood_fs_on_document_result(int32_t request_code, int32_t fd);
+
+/*
+ * Closes an OS file descriptor previously returned by blood_fs_poll_document.
+ * Returns 0 on success, or a negative BLOOD_FS_ERR_* code on failure.
+ */
+int32_t blood_fs_close_fd(int32_t fd);
 
 #ifdef __cplusplus
 }

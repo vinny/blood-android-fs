@@ -1,14 +1,18 @@
 package com.vinny.bloodfs;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.NativeActivity;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 
 /**
  * Minimal NativeActivity subclass that forwards runtime permission checks,
- * permission requests, and results to the C/JNI shim.
+ * permission requests, SAF document picker launches, and results to the C/JNI shim.
  */
 public class BloodFsActivity extends NativeActivity {
     public static final int PERM_READ_MEDIA_IMAGES = 1;
@@ -23,6 +27,7 @@ public class BloodFsActivity extends NativeActivity {
     private static final String ASKED_PREFIX = "asked_";
 
     private static native void nativeOnPermissionResult(int requestCode, int statusCode);
+    private static native void nativeOnDocumentResult(int requestCode, int fd);
 
     private String resolveAndroidPermission(int permissionId) {
         if (permissionId == PERM_READ_MEDIA_IMAGES) {
@@ -94,6 +99,19 @@ public class BloodFsActivity extends NativeActivity {
         return 0;
     }
 
+    public int openDocumentPickerFromNative(final int requestCode) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                startActivityForResult(intent, requestCode);
+            }
+        });
+        return 0;
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -110,6 +128,26 @@ public class BloodFsActivity extends NativeActivity {
             nativeOnPermissionResult(requestCode, STATUS_PERMANENTLY_DENIED);
         } else {
             nativeOnPermissionResult(requestCode, STATUS_DENIED);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            nativeOnDocumentResult(requestCode, -1);
+            return;
+        }
+        Uri uri = data.getData();
+        try {
+            ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r");
+            if (pfd == null) {
+                nativeOnDocumentResult(requestCode, -1);
+                return;
+            }
+            nativeOnDocumentResult(requestCode, pfd.detachFd());
+        } catch (Exception e) {
+            nativeOnDocumentResult(requestCode, -1);
         }
     }
 }

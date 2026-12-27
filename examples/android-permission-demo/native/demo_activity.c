@@ -176,8 +176,20 @@ static void native_on_permission_result(
     blood_fs_on_permission_result((int32_t)request_code, (int32_t)status_code);
 }
 
+static void native_on_document_result(
+    JNIEnv *env,
+    jclass clazz,
+    jint request_code,
+    jint fd
+) {
+    (void)env;
+    (void)clazz;
+    blood_fs_on_document_result((int32_t)request_code, (int32_t)fd);
+}
+
 static const JNINativeMethod g_jni_methods[] = {
     { "nativeOnPermissionResult", "(II)V", (void *)native_on_permission_result },
+    { "nativeOnDocumentResult", "(II)V", (void *)native_on_document_result },
 };
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
@@ -192,7 +204,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     if (cls == NULL) {
         return JNI_ERR;
     }
-    if ((*env)->RegisterNatives(env, cls, g_jni_methods, 1) != JNI_OK) {
+    if ((*env)->RegisterNatives(env, cls, g_jni_methods, 2) != JNI_OK) {
         (*env)->DeleteLocalRef(env, cls);
         return JNI_ERR;
     }
