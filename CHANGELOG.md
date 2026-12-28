@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Updated CI toolchain cache keys and docs to Blood `v0.0.26`.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
