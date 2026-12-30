@@ -62,7 +62,7 @@ find "$OUT/classes/com/vinny/bloodfs" -name '*.class' -print0 | \
 
 "$BT/aapt2" link -I "$ANDROID_JAR" --manifest "$DEMO/AndroidManifest.xml" \
   --min-sdk-version 28 --target-sdk-version 35 \
-  --version-code 2 --version-name 0.2.1 \
+  --version-code 3 --version-name 0.2.2 \
   -o "$OUT/unsigned.apk"
 
 (

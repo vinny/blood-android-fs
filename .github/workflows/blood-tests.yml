@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BLOOD_VERSION_CACHE_KEY: blood-0.0.27
+  BLOOD_VERSION_CACHE_KEY: blood-0.0.28
 
 jobs:
   blood-tests:

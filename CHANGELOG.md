@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-30
+
+### Changed
+- Updated CI toolchain cache keys and docs to Blood `v0.0.28`.
+- Bumped package and demo APK version metadata to `0.2.2` (`versionCode` `3`).
+
 ## [0.2.1] - 2026-12-30
 
 ### Changed
