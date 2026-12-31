@@ -4,6 +4,7 @@
 [![Android C/JNI Shim](https://github.com/vinny/blood-android-fs/actions/workflows/android-native-shim.yml/badge.svg)](https://github.com/vinny/blood-android-fs/actions/workflows/android-native-shim.yml)
 [![Listed on blood.so](https://blood.so/badges/vinny--blood-android-fs.svg)](https://blood.so/project/vinny--blood-android-fs/?utm_source=github&utm_medium=badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![BloodPkg](https://bloodpkg.org/badge/vinny/blood-android-fs.svg)](https://bloodpkg.org/pkg/vinny/blood-android-fs/)
 
 Android runtime file permissions and Storage Access Framework (SAF) bindings for [Blood](https://github.com/anomalyco/blood).
 
