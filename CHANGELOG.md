@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-31
+
+### Changed
+- Updated CI toolchain cache keys and docs to Blood `v0.0.29`.
+- Updated `README.md` to reflect Android `arm64-v8a` `--emit staticlib` support added in Blood `v0.0.29`.
+- Bumped package and demo APK version metadata to `0.2.3` (`versionCode` `4`).
+
 ## [0.2.2] - 2026-12-30
 
 ### Changed
