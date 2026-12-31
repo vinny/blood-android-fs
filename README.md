@@ -2,8 +2,10 @@
 
 [![Blood Check & Test](https://github.com/vinny/blood-android-fs/actions/workflows/blood-tests.yml/badge.svg)](https://github.com/vinny/blood-android-fs/actions/workflows/blood-tests.yml)
 [![Android C/JNI Shim](https://github.com/vinny/blood-android-fs/actions/workflows/android-native-shim.yml/badge.svg)](https://github.com/vinny/blood-android-fs/actions/workflows/android-native-shim.yml)
-[![Listed on blood.so](https://blood.so/badges/vinny--blood-android-fs.svg)](https://blood.so/project/vinny--blood-android-fs/?utm_source=github&utm_medium=badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Listed on blood.so](.github/badges/blood-so.svg)](https://blood.so/project/vinny--blood-android-fs/?utm_source=github&utm_medium=badge)
+[![BloodPkg](https://bloodpkg.org/badge/vinny/blood-android-fs.svg)](https://bloodpkg.org/pkg/vinny/blood-android-fs/)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/vinny1)
 
 Android runtime file permissions and Storage Access Framework (SAF) bindings for [Blood](https://github.com/anomalyco/blood).
 
