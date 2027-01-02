@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BLOOD_VERSION_CACHE_KEY: blood-0.0.29
+  BLOOD_VERSION_CACHE_KEY: blood-0.0.30
 
 jobs:
   android-demo:

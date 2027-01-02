@@ -62,7 +62,7 @@ try {
 
     & "$Bt\aapt2.exe" link -I $AndroidJar --manifest "$Demo\AndroidManifest.xml" `
         --min-sdk-version 28 --target-sdk-version 35 `
-        --version-code 4 --version-name 0.2.3 `
+        --version-code 5 --version-name 0.2.4 `
         -o "$Out\unsigned.apk"
     if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed with exit code $LASTEXITCODE" }
 

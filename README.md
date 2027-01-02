@@ -59,7 +59,7 @@ The package keeps its public API, types, error handling, and unit tests in pure 
 
 ## Requirements
 
-- **Blood `v0.0.29`** ([anomalyco/blood releases](https://github.com/anomalyco/blood/releases))
+- **Blood `v0.0.30`** ([anomalyco/blood releases](https://github.com/anomalyco/blood/releases))
 - **On Windows:** Clang 16+, `lld-link`, MSVC C++ Build Tools, and a Windows SDK (tested with LLVM `23.1.7`, VS 18 BuildTools, Windows SDK `10.0.26100.0`)
 - **For Android builds:** Android NDK (tested with NDK `30.0.16248370`, `aarch64-linux-android28-clang`) and an `ANDROID_NDK_HOME` environment variable
 
@@ -188,7 +188,7 @@ Measured on a physical **moto g85 5G** (Android 16 / API 36, `arm64-v8a`) runnin
 - `examples/android-permission-demo/package.blood` lists `libs: ["android", "log"]` in `ffi.common`, so running native host tests directly on `blood_fs_demo` on Windows fails to link `android.lib` / `log.lib`. Run `blood test tests/` for the host-side core suite and `blood check` for the full workspace.
 - The native slot tables hold up to `32` tracked permission requests and `32` tracked document requests at a time (`BLOOD_FS_MAX_PENDING`).
 
-### Blood (`v0.0.29`)
+### Blood (`v0.0.30`)
 - **Pre-alpha:** Blood is `v0.0.x` with no backwards compatibility guarantee before `1.0`. Syntax, `std`, and compiler behavior may change across releases.
 - **Windows support is experimental:** Blood on `x86_64-pc-windows-msvc` is still marked experimental in `0.x`.
 - **Android output format:** `blood build --target android-arm64` supports both `--emit cdylib` and (as of `v0.0.29`) `--emit staticlib`.
